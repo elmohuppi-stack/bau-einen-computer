@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { compile, countGates, pinKey } from '../engine/compile';
-import { evaluate } from '../engine/simulate';
-import { cloneCircuit, type Circuit, type ComponentDef, type Library, type NodeKind } from '../engine/types';
-import { runTests, truthTable, type TestReport } from '../engine/validate';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { compile, countGates } from '../engine/compile';
+import { Simulation } from '../engine/simulate';
+import { cloneCircuit, maskOf, MAX_WIDTH, type Circuit, type CNode, type ComponentDef, type Library, type NodeKind } from '../engine/types';
+import { runSpec, truthTable, type TestReport } from '../engine/validate';
 import { inId } from '../levels/builder';
 import type { Level } from '../levels/levels';
-import { Canvas, type CanvasHandle } from './Canvas';
+import { Canvas, type CanvasHandle, type Sel } from './Canvas';
 import { HelpPanel } from './HelpPanel';
 import { TruthTable } from './TruthTable';
 
@@ -30,6 +30,12 @@ interface PaletteItem {
   hint: string;
 }
 
+/** Schlüssel der Struktur einer Schaltung: ohne Positionen, damit Verschieben nichts neu berechnet oder zurücksetzt. */
+const structureKey = (c: Circuit) =>
+  JSON.stringify([c.wires, c.nodes.map((n) => [n.id, n.kind, n.type, n.label, n.width, n.value])]);
+
+const MAX_TABLE_ROWS = 24;
+
 export function Workspace(props: Props) {
   const { lib, level } = props;
   const [circuit, setCircuitState] = useState<Circuit>(() => cloneCircuit(props.initial));
@@ -44,8 +50,9 @@ export function Workspace(props: Props) {
   const [success, setSuccess] = useState(false);
   const [introOpen, setIntroOpen] = useState(!props.completed && !!level);
   const [toast, setToast] = useState<string | null>(null);
+  const [selection, setSelection] = useState<Sel>(null);
+  const [, bump] = useReducer((x: number) => x + 1, 0);
   const canvas = useRef<CanvasHandle>(null);
-  const prevValues = useRef<Uint8Array | undefined>(undefined);
 
   const setCircuit = useCallback((c: Circuit, record: boolean) => {
     // Seiteneffekte bewusst außerhalb der State-Updater (React führt diese im StrictMode doppelt aus).
@@ -81,6 +88,7 @@ export function Workspace(props: Props) {
         return;
       }
       if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z') return;
+      if ((e.target as HTMLElement).tagName === 'INPUT') return;
       e.preventDefault();
       if (e.shiftKey) doRedo();
       else doUndo();
@@ -94,32 +102,44 @@ export function Workspace(props: Props) {
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 3500);
+    const t = setTimeout(() => setToast(null), 4000);
     return () => clearTimeout(t);
   }, [toast]);
 
-  // --- Simulation ---
-  const compiled = useMemo(() => compile(circuit, lib), [circuit, lib]);
-  const sim = useMemo(() => {
-    const map = new Map(Object.entries(inputs));
-    const res = evaluate(compiled, map, prevValues.current);
-    return res;
-  }, [compiled, inputs]);
-  prevValues.current = sim.values;
-
-  const valueOf = useCallback(
-    (key: string) => {
-      const net = compiled.pinNet.get(key);
-      return net === undefined ? undefined : sim.values[net];
-    },
-    [compiled, sim],
+  // --- Übersetzen und Simulieren ---
+  const structure = useMemo(() => structureKey(circuit), [circuit]);
+  // Für Tests: vollständige Schaltung mit abgekürzten Bausteinen.
+  const testCompiled = useMemo(() => compile(circuit, lib), [structure, lib]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Für die Anzeige: der Baustein, in den man hineinschaut, wird vollständig zerlegt.
+  const compiled = useMemo(
+    () => (drill.length ? compile(circuit, lib, { drill }) : testCompiled),
+    [structure, lib, drill, testCompiled], // eslint-disable-line react-hooks/exhaustive-deps
   );
+  const sim = useMemo(() => new Simulation(compiled), [compiled]);
+  useMemo(() => {
+    sim.settle(new Map(Object.entries(inputs)));
+  }, [sim, inputs]);
+
+  const valueOf = useCallback((key: string) => sim.valueOf(key), [sim]);
 
   const report = useMemo(
-    () => (level ? runTests(compiled, level.inputs, level.outputs, level.fn) : null),
-    [compiled, level],
+    () => (level ? runSpec(testCompiled, level.inputs, level.outputs, level.spec) : null),
+    [testCompiled, level],
   );
-  const freeTable = useMemo(() => (level ? null : truthTable(compiled)), [compiled, level]);
+  const freeTable = useMemo(() => (level ? null : truthTable(testCompiled)), [testCompiled, level]);
+  const hasClock = testCompiled.dffs.length > 0 || testCompiled.inputs.some((i) => i.label.toLowerCase() === 'clk');
+
+  const pulseClock = () => {
+    const clks = compiled.inputs.filter((i) => i.label.toLowerCase() === 'clk');
+    if (!clks.length) return;
+    const map = new Map(Object.entries(inputs));
+    clks.forEach((i) => map.set(i.nodeId, 1));
+    sim.settle(map);
+    clks.forEach((i) => map.set(i.nodeId, 0));
+    sim.settle(map);
+    setInputs((s) => ({ ...s, ...Object.fromEntries(clks.map((i) => [i.nodeId, 0])) }));
+    bump();
+  };
 
   // --- Schaltungsansicht (Hineinschauen in Bausteine) ---
   const view = useMemo(() => {
@@ -143,32 +163,39 @@ export function Workspace(props: Props) {
     const def = node && lib[node.type ?? ''];
     if (!def) return;
     if (def.primitive) {
-      setToast(`${def.name} ist der elementare Baustein: ${def.description}`);
+      setToast(`${def.name} ist ein elementarer Baustein: ${def.description}`);
       return;
     }
     setDrill([...drill, nodeId]);
   };
 
-  const toggleInput = (nodeId: string) => setInputs((s) => ({ ...s, [nodeId]: s[nodeId] ? 0 : 1 }));
+  const inputNode = (nodeId: string) => circuit.nodes.find((n) => n.id === nodeId);
+  const toggleInput = (nodeId: string, delta: number) => {
+    const w = inputNode(nodeId)?.width ?? 1;
+    setInputs((s) => {
+      const cur = s[nodeId] ?? 0;
+      return { ...s, [nodeId]: w === 1 ? (cur ? 0 : 1) : (cur + delta) & maskOf(w) };
+    });
+  };
+  const promptInput = (nodeId: string) => {
+    const n = inputNode(nodeId);
+    const w = n?.width ?? 1;
+    const answer = window.prompt(`Wert für ${n?.label ?? ''} (0 bis ${maskOf(w)})`, String(inputs[nodeId] ?? 0));
+    if (answer === null) return;
+    const v = Number.parseInt(answer, 10);
+    if (Number.isFinite(v)) setInputs((s) => ({ ...s, [nodeId]: v & maskOf(w) }));
+  };
 
   const setRow = (row: number[]) => {
     const next: Record<string, number> = {};
-    if (level) level.inputs.forEach((l, i) => (next[inId(l)] = row[i]));
+    if (level) level.inputs.forEach((p, i) => (next[inId(p.name)] = row[i]));
     else compiled.inputs.forEach((inp, i) => (next[inp.nodeId] = row[i]));
     setInputs(next);
   };
 
   const currentRow = level
-    ? level.inputs.map((l) => inputs[inId(l)] ?? 0)
-    : compiled.inputs.map((i) => inputs[i.nodeId] ?? 0);
-
-  const rename = (nodeId: string) => {
-    const node = circuit.nodes.find((n) => n.id === nodeId);
-    if (!node) return;
-    const label = window.prompt('Beschriftung', node.label ?? '');
-    if (!label) return;
-    setCircuit({ ...circuit, nodes: circuit.nodes.map((n) => (n.id === nodeId ? { ...n, label: label.trim() } : n)) }, true);
-  };
+    ? level.inputs.map((p) => inputs[inId(p.name)] ?? 0)
+    : testCompiled.inputs.map((i) => inputs[i.nodeId] ?? 0);
 
   // --- Prüfen ---
   const check = () => {
@@ -185,20 +212,18 @@ export function Workspace(props: Props) {
 
   // --- Bauteilleiste ---
   const palette: PaletteItem[] = useMemo(() => {
-    const comp = (d: ComponentDef): PaletteItem => {
-      const n = countGates(d.id, lib);
-      return {
-        key: d.id,
-        kind: 'COMP',
-        type: d.id,
-        name: d.name,
-        hint: `${d.description ?? ''}${d.primitive ? '' : ` Besteht aus ${n} NAND-Gattern.`}`,
-      };
-    };
+    const comp = (d: ComponentDef): PaletteItem => ({
+      key: d.id,
+      kind: 'COMP',
+      type: d.id,
+      name: d.name,
+      hint: `${d.description ?? ''}${d.primitive ? '' : ` Besteht aus ${countGates(d.id, lib)} NAND-Gattern.`}`,
+    });
     if (level) return level.palette.filter((id) => lib[id]).map((id) => comp(lib[id]));
     return [
-      { key: 'IN', kind: 'INPUT', name: 'Schalter', hint: 'Eingang der Schaltung' },
-      { key: 'OUT', kind: 'OUTPUT', name: 'Lampe', hint: 'Ausgang der Schaltung' },
+      { key: 'IN', kind: 'INPUT', name: 'Schalter', hint: 'Eingang der Schaltung (Breite einstellbar)' },
+      { key: 'OUT', kind: 'OUTPUT', name: 'Lampe', hint: 'Ausgang der Schaltung (Breite einstellbar)' },
+      { key: 'CONST', kind: 'CONST', name: 'Konstante', hint: 'Ein fester Wert, z. B. dauerhaft 1' },
       ...Object.values(lib).map(comp),
     ];
   }, [level, lib]);
@@ -207,7 +232,6 @@ export function Workspace(props: Props) {
     const set = new Set<string>();
     const r = checked ?? report;
     if (helpTier < 1 || readonly || !r || r.passed) return set;
-    // offene Eingänge
     for (const n of circuit.nodes) {
       if (n.kind === 'COMP') {
         const def = lib[n.type ?? ''];
@@ -218,19 +242,39 @@ export function Workspace(props: Props) {
     }
     const fail = r.rows.find((row) => !row.ok);
     if (fail && level) {
-      level.outputs.forEach((l, i) => {
-        if (fail.expected[i] !== fail.actual[i]) set.add(`out_${l}`);
+      level.outputs.forEach((p, i) => {
+        if (fail.expected[i] !== null && fail.expected[i] !== fail.actual[i]) set.add(`out_${p.name}`);
       });
     }
     return set;
   }, [helpTier, checked, report, circuit, lib, level, readonly]);
 
+  // --- Eigenschaften des ausgewählten Schalters / der Lampe / Konstante ---
+  const selectedNode: CNode | undefined =
+    !readonly && selection?.type === 'node' ? circuit.nodes.find((n) => n.id === selection.id) : undefined;
+  const editable = selectedNode && (selectedNode.kind === 'CONST' || (selectedNode.kind !== 'COMP' && !selectedNode.fixed));
+  const patchNode = (id: string, patch: Partial<CNode>, record: boolean) =>
+    setCircuit({ ...circuit, nodes: circuit.nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)) }, record);
+  const duplicateLabel =
+    selectedNode && selectedNode.kind !== 'CONST'
+      ? circuit.nodes.some((n) => n.id !== selectedNode.id && n.kind === selectedNode.kind && n.label === selectedNode.label)
+      : false;
+
   const saveAsComponent = () => {
     if (!props.onSaveComponent) return;
-    const ins = circuit.nodes.filter((n) => n.kind === 'INPUT').length;
-    const outs = circuit.nodes.filter((n) => n.kind === 'OUTPUT').length;
-    if (!ins || !outs) {
+    const ins = circuit.nodes.filter((n) => n.kind === 'INPUT');
+    const outs = circuit.nodes.filter((n) => n.kind === 'OUTPUT');
+    if (!ins.length || !outs.length) {
       setToast('Ein Baustein braucht mindestens einen Schalter (Eingang) und eine Lampe (Ausgang).');
+      return;
+    }
+    const labels = [...ins, ...outs].map((n) => `${n.kind}:${n.label}`);
+    if (new Set(labels).size !== labels.length) {
+      setToast('Jeder Schalter und jede Lampe braucht einen eigenen Namen.');
+      return;
+    }
+    if (testCompiled.errors.length) {
+      setToast(`Die Schaltung hat noch einen Fehler: ${testCompiled.errors[0]}`);
       return;
     }
     const name = window.prompt('Name des neuen Bausteins', 'MEIN');
@@ -239,7 +283,11 @@ export function Workspace(props: Props) {
     setToast(err ?? `„${name.trim()}“ ist jetzt in deiner Bibliothek.`);
   };
 
-  const outputValues = level?.outputs.map((l) => valueOf(pinKey('', `out_${l}`, 'i', 0)) ?? 0) ?? [];
+  const tableRows = report
+    ? report.exhaustive
+      ? report.rows
+      : [...report.rows.filter((r) => !r.ok), ...report.rows.filter((r) => r.ok)].slice(0, MAX_TABLE_ROWS)
+    : [];
 
   return (
     <div className="workspace">
@@ -247,6 +295,11 @@ export function Workspace(props: Props) {
         <button className="ghost" onClick={props.onBack}>← Übersicht</button>
         <h1>{level ? level.title : 'Freie Werkstatt'}</h1>
         <div className="spacer" />
+        {hasClock && (
+          <button className="ghost" onClick={pulseClock} title="Taktimpuls: clk geht kurz auf 1 und wieder auf 0">
+            ⏱ Takt
+          </button>
+        )}
         <button className="ghost" onClick={doUndo} title="Rückgängig (⌘Z)">↶</button>
         <button className="ghost" onClick={doRedo} title="Wiederholen (⇧⌘Z)">↷</button>
         <div className="segmented" role="group" aria-label="Ansicht">
@@ -275,9 +328,56 @@ export function Workspace(props: Props) {
               {p.type && !lib[p.type]?.primitive && <span className="part-count">{countGates(p.type, lib)}×NAND</span>}
             </div>
           ))}
+
+          {editable && selectedNode && (
+            <div className="card inspector">
+              <h3>{selectedNode.kind === 'INPUT' ? 'Schalter' : selectedNode.kind === 'OUTPUT' ? 'Lampe' : 'Konstante'}</h3>
+              {selectedNode.kind !== 'CONST' && (
+                <label>
+                  Name
+                  <input
+                    value={selectedNode.label ?? ''}
+                    onChange={(e) => patchNode(selectedNode.id, { label: e.target.value.trim() }, false)}
+                    spellCheck={false}
+                  />
+                </label>
+              )}
+              <label>
+                Breite
+                <select
+                  value={selectedNode.width ?? 1}
+                  onChange={(e) => {
+                    const width = Number(e.target.value);
+                    patchNode(selectedNode.id, { width: width > 1 ? width : undefined }, true);
+                    setInputs((s) => ({ ...s, [selectedNode.id]: (s[selectedNode.id] ?? 0) & maskOf(width) }));
+                  }}
+                >
+                  {[1, 2, 4, 8, MAX_WIDTH].map((w) => (
+                    <option key={w} value={w}>{w === 1 ? '1 Bit' : `${w} Bit (Bus)`}</option>
+                  ))}
+                </select>
+              </label>
+              {selectedNode.kind === 'CONST' && (
+                <label>
+                  Wert
+                  <input
+                    type="number"
+                    min={0}
+                    max={maskOf(selectedNode.width ?? 1)}
+                    value={selectedNode.value ?? 0}
+                    onChange={(e) =>
+                      patchNode(selectedNode.id, { value: (Number(e.target.value) || 0) & maskOf(selectedNode.width ?? 1) }, false)
+                    }
+                  />
+                </label>
+              )}
+              {duplicateLabel && <p className="fail small">Dieser Name ist schon vergeben.</p>}
+            </div>
+          )}
+
           <div className="palette-help muted small">
             <p><b>Ziehen</b> oder <b>klicken</b> fügt Bauteile hinzu.</p>
-            <p>Leitung: vom Ausgang (rechts) zum Eingang (links) ziehen.</p>
+            <p>Leitung: vom Ausgang (rechts) zum Eingang (links) ziehen. Dicke Leitungen sind Busse mit mehreren Bit.</p>
             <p><b>Entf</b> löscht die Auswahl.</p>
             <p><b>Doppelklick</b> auf einen Baustein öffnet die Schaltungsansicht.</p>
           </div>
@@ -318,13 +418,15 @@ export function Workspace(props: Props) {
             valueOf={valueOf}
             signalView={signalView}
             highlight={highlight}
+            badWires={compiled.badWires}
             onChange={setCircuit}
             onToggleInput={toggleInput}
+            onPromptInput={promptInput}
             onOpen={openNode}
-            onRename={rename}
+            onSelect={setSelection}
           />
           {!sim.stable && <div className="banner warn">Die Schaltung kommt nicht zur Ruhe – irgendwo schwingt ein Signal hin und her.</div>}
-          {compiled.errors.length > 0 && <div className="banner warn">{compiled.errors.join(' ')}</div>}
+          {compiled.errors.length > 0 && sim.stable && <div className="banner warn">{compiled.errors[0]}</div>}
           {toast && <div className="toast">{toast}</div>}
         </section>
 
@@ -339,52 +441,46 @@ export function Workspace(props: Props) {
                   {checked.rows.filter((r) => !r.ok).length} von {checked.rows.length} Tests fehlgeschlagen.
                 </p>
               )}
+              {checked && !checked.passed && checked.problems.length > 0 && (
+                <p className="fail small">{checked.problems[0]}</p>
+              )}
               {props.completed && !checked && <p className="ok small">✓ Bereits gelöst</p>}
-            </div>
-          )}
-
-          {level?.numbers && (
-            <div className="card numbers">
-              {level.numbers.map((nv) => {
-                let v = 0;
-                nv.pins.forEach((p, i) => {
-                  const bit = level.inputs.includes(p)
-                    ? inputs[inId(p)] ?? 0
-                    : outputValues[level.outputs.indexOf(p)] ?? 0;
-                  v |= bit << i;
-                });
-                return (
-                  <div key={nv.label} className="number">
-                    <span className="muted">{nv.label}</span>
-                    <span className="big">{v}</span>
-                  </div>
-                );
-              })}
             </div>
           )}
 
           <div className="card table-card">
             <h3>Wahrheitstabelle</h3>
             {level && report ? (
-              <TruthTable
-                inputs={level.inputs}
-                outputs={level.outputs}
-                rows={report.rows.map((r) => ({ inputs: r.inputs, expected: r.expected, actual: r.actual, ok: r.ok }))}
-                current={currentRow}
-                onPick={setRow}
-                showActual
-              />
+              <>
+                <TruthTable
+                  inputs={level.inputs.map((p) => p.name)}
+                  outputs={level.outputs.map((p) => p.name)}
+                  rows={tableRows.map((r) => ({ inputs: r.inputs, expected: r.expected, actual: r.actual, ok: r.ok }))}
+                  current={currentRow}
+                  onPick={setRow}
+                  showActual
+                />
+                {!report.exhaustive && (
+                  <p className="muted small">
+                    Zu viele Kombinationen für eine vollständige Tabelle. Geprüft werden {report.rows.length} Randfälle und
+                    Stichproben, gezeigt sind die ersten {MAX_TABLE_ROWS}.
+                  </p>
+                )}
+              </>
             ) : freeTable ? (
               <TruthTable
-                inputs={compiled.inputs.map((i) => i.label)}
-                outputs={compiled.outputs.map((o) => o.label)}
+                inputs={testCompiled.inputs.map((i) => i.label)}
+                outputs={testCompiled.outputs.map((o) => o.label)}
                 rows={freeTable.map((r) => ({ inputs: r.inputs, actual: r.outputs }))}
                 current={currentRow}
                 onPick={setRow}
                 showActual
               />
             ) : (
-              <p className="muted small">Zu viele Eingänge für eine vollständige Tabelle.</p>
+              <p className="muted small">
+                Für diese Schaltung gibt es keine vollständige Tabelle (zu viele Eingänge oder sie enthält ein Gedächtnis).
+                Probiere sie mit den Schaltern und dem Takt aus.
+              </p>
             )}
           </div>
 
@@ -423,7 +519,10 @@ export function Workspace(props: Props) {
         <div className="modal-backdrop">
           <div className="modal success">
             <h2>Geschafft!</h2>
-            <p>Deine Schaltung besteht alle {checked?.rows.length} Tests.</p>
+            <p>
+              Deine Schaltung besteht alle {checked?.rows.length} Tests
+              {checked && !checked.exhaustive ? ' (Randfälle und Stichproben)' : ''}.
+            </p>
             {level.produces && (
               <div className="new-part">
                 <span className="badge">Neuer Baustein</span>

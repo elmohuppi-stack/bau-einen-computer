@@ -1,6 +1,17 @@
 /** Datenmodell einer Schaltung. Alles ist reines JSON und damit speicherbar. */
 
-export type NodeKind = 'INPUT' | 'OUTPUT' | 'COMP';
+export type NodeKind = 'INPUT' | 'OUTPUT' | 'COMP' | 'CONST';
+
+/** Ein Anschluss mit Name und Breite in Bit (1 = einzelne Leitung, mehr = Bus). */
+export interface Port {
+  name: string;
+  width: number;
+}
+
+export const MAX_WIDTH = 16;
+export const maskOf = (width: number): number => (1 << Math.min(width, 30)) - 1;
+export const bits = (...names: string[]): Port[] => names.map((name) => ({ name, width: 1 }));
+export const bus = (name: string, width: number): Port => ({ name, width });
 
 export interface CNode {
   id: string;
@@ -13,6 +24,10 @@ export interface CNode {
   label?: string;
   /** Fest vorgegebene Knoten (Aufgaben-Ein/Ausgänge) können nicht gelöscht werden. */
   fixed?: boolean;
+  /** Breite in Bit bei INPUT, OUTPUT und CONST (Standard 1). */
+  width?: number;
+  /** Wert einer Konstante. */
+  value?: number;
 }
 
 export interface PinRef {
@@ -38,10 +53,12 @@ export interface ComponentDef {
   /** Kurzes Symbol für die Bausteinansicht, z. B. "&" oder "≥1". */
   symbol?: string;
   description?: string;
-  /** Elementarer Baustein, der direkt simuliert wird (nur NAND). */
+  /** Elementarer Baustein, der direkt simuliert wird. */
   primitive?: boolean;
-  inputs: string[];
-  outputs: string[];
+  /** Elementarer Baustein mit Zustand (Flip-Flop). */
+  sequential?: boolean;
+  inputs: Port[];
+  outputs: Port[];
   /** Innere Schaltung (bei selbst gebauten Bausteinen). */
   circuit?: Circuit;
   /** IDs der INPUT-Knoten der inneren Schaltung, in Pin-Reihenfolge. */

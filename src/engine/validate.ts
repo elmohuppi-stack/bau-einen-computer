@@ -1,79 +1,191 @@
 import type { Compiled } from './compile';
-import { evaluate } from './simulate';
+import { compileExpr } from './expr';
+import { Simulation } from './simulate';
+import { maskOf, type Port } from './types';
+
+/** Ein Schritt eines zeitlichen Tests (Testablauf). */
+export interface SeqStep {
+  /** Eingänge setzen (nicht genannte behalten ihren Wert). */
+  set?: Record<string, number>;
+  /** Einen Taktimpuls (0→1→0) auf alle Eingänge namens "clk" geben. */
+  clock?: boolean;
+  /** Erwartete Ausgabewerte nach diesem Schritt. */
+  expect?: Record<string, number>;
+  note?: string;
+}
+
+/**
+ * Wie eine Aufgabe geprüft wird – als reine Daten.
+ *  - expr: Kombinatorik. Jeder Ausgang hat einen Ausdruck über die Eingänge; geprüft werden alle
+ *    Eingangskombinationen (bei mehr als 10 Eingangsbits Randfälle und Stichproben).
+ *  - seq: Testablauf über mehrere Schritte und Taktimpulse (für Schaltungen mit Gedächtnis).
+ */
+export type Spec =
+  | { type: 'expr'; outputs: Record<string, string> }
+  | { type: 'seq'; steps: SeqStep[] };
 
 export interface TestRow {
+  /** Werte aller Eingänge (je Anschluss ein Wert). */
   inputs: number[];
-  expected: number[];
+  /** Soll je Ausgang; null = in diesem Schritt nicht geprüft. */
+  expected: (number | null)[];
   actual: number[];
   ok: boolean;
-  stable: boolean;
+  note?: string;
+  clock?: boolean;
 }
 
 export interface TestReport {
+  kind: 'comb' | 'seq';
   rows: TestRow[];
   passed: boolean;
-  /** Fehlende Ein- oder Ausgänge (nach Beschriftung). */
-  missing: string[];
+  /** Fehlende oder falsch breite Ein-/Ausgänge, Instabilität usw. */
+  problems: string[];
   exhaustive: boolean;
 }
 
-export function bitsOf(value: number, width: number): number[] {
-  return Array.from({ length: width }, (_, i) => (value >> (width - 1 - i)) & 1);
-}
-
-/** Alle Eingangskombinationen (bei mehr als 10 Eingängen eine Stichprobe). */
-export function inputCombos(width: number): { combos: number[][]; exhaustive: boolean } {
-  if (width <= 10) {
-    return { combos: Array.from({ length: 1 << width }, (_, v) => bitsOf(v, width)), exhaustive: true };
+/** Alle Eingangskombinationen (bei mehr als 10 Bit: Randfälle und Stichproben, deterministisch). */
+export function inputVectors(ports: Port[]): { vectors: number[][]; exhaustive: boolean } {
+  const total = ports.reduce((s, p) => s + p.width, 0);
+  if (total <= 10) {
+    const vectors: number[][] = [];
+    for (let v = 0; v < 1 << total; v++) {
+      const vec = new Array<number>(ports.length);
+      let rest = v;
+      for (let i = ports.length - 1; i >= 0; i--) {
+        vec[i] = rest & maskOf(ports[i].width);
+        rest >>= ports[i].width;
+      }
+      vectors.push(vec);
+    }
+    return { vectors, exhaustive: true };
   }
-  const combos = [bitsOf(0, width), bitsOf(2 ** width - 1, width)];
+
+  const seen = new Set<string>();
+  const vectors: number[][] = [];
+  const add = (vec: number[]) => {
+    const k = vec.join(',');
+    if (!seen.has(k)) {
+      seen.add(k);
+      vectors.push(vec);
+    }
+  };
+  const cands = ports.map((p) => {
+    const max = maskOf(p.width);
+    return [...new Set([0, 1, max, max >> 1, (max >> 1) + 1, 0x5555 & max, 0xaaaa & max].map((x) => x & max))];
+  });
+  const product = cands.reduce((s, c) => s * c.length, 1);
+  if (product <= 500) {
+    const rec = (i: number, acc: number[]) => {
+      if (i === ports.length) return add(acc);
+      for (const c of cands[i]) rec(i + 1, [...acc, c]);
+    };
+    rec(0, []);
+  }
   let seed = 12345;
-  for (let i = 0; i < 400; i++) {
-    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-    combos.push(Array.from({ length: width }, (_, k) => (seed >> (k % 31)) & 1));
+  for (let n = 0; n < 300; n++) {
+    add(
+      ports.map((p) => {
+        seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
+        return (seed >> 8) & maskOf(p.width);
+      }),
+    );
   }
-  return { combos, exhaustive: false };
+  return { vectors, exhaustive: false };
 }
 
-/** Prüft eine Schaltung gegen eine Sollfunktion. Ein- und Ausgänge werden über ihre Beschriftung zugeordnet. */
-export function runTests(
-  c: Compiled,
-  inputLabels: string[],
-  outputLabels: string[],
-  fn: (ins: number[]) => number[],
-): TestReport {
-  const inNodes = inputLabels.map((l) => c.inputs.find((i) => i.label === l));
-  const outPins = outputLabels.map((l) => c.outputs.find((o) => o.label === l));
-  const missing = [
-    ...inputLabels.filter((_, i) => !inNodes[i]),
-    ...outputLabels.filter((_, i) => !outPins[i]),
-  ];
-  const { combos, exhaustive } = inputCombos(inputLabels.length);
-  const rows: TestRow[] = [];
-  let prev: Uint8Array | undefined;
-  for (const ins of combos) {
+function check(c: Compiled, inPorts: Port[], outPorts: Port[]) {
+  const problems: string[] = [];
+  const ins = inPorts.map((p) => {
+    const pin = c.inputs.find((i) => i.label === p.name);
+    if (!pin) problems.push(`Eingang „${p.name}“ fehlt.`);
+    else if (pin.width !== p.width) problems.push(`Eingang „${p.name}“ muss ${p.width} Bit breit sein.`);
+    return pin;
+  });
+  const outs = outPorts.map((p) => {
+    const pin = c.outputs.find((o) => o.label === p.name);
+    if (!pin) problems.push(`Ausgang „${p.name}“ fehlt.`);
+    else if (pin.width !== p.width) problems.push(`Ausgang „${p.name}“ muss ${p.width} Bit breit sein.`);
+    return pin;
+  });
+  for (const e of c.errors) problems.push(e);
+  return { ins, outs, problems };
+}
+
+/** Prüft eine Schaltung gegen die Vorgabe einer Aufgabe. Ein- und Ausgänge werden über ihre Beschriftung zugeordnet. */
+export function runSpec(c: Compiled, inPorts: Port[], outPorts: Port[], spec: Spec): TestReport {
+  const { ins, outs, problems } = check(c, inPorts, outPorts);
+  const sim = new Simulation(c);
+  const ready = problems.length === 0;
+
+  const apply = (values: number[]) => {
     const map = new Map<string, number>();
-    inNodes.forEach((n, i) => n && map.set(n.nodeId, ins[i]));
-    const res = evaluate(c, map, prev);
-    prev = res.values;
-    const expected = fn(ins);
-    const actual = outPins.map((o) => (o ? res.values[o.net] : 0));
-    const ok = res.stable && missing.length === 0 && expected.every((e, i) => e === actual[i]);
-    rows.push({ inputs: ins, expected, actual, ok, stable: res.stable });
+    ins.forEach((p, i) => p && map.set(p.nodeId, values[i]));
+    return sim.settle(map);
+  };
+  const read = () => outs.map((o) => (o ? sim.values[o.net] : 0));
+
+  if (spec.type === 'expr') {
+    const exprs = outPorts.map((p) => {
+      const src = spec.outputs[p.name];
+      if (src === undefined) throw new Error(`Aufgabe: Ausdruck für „${p.name}“ fehlt`);
+      return compileExpr(src);
+    });
+    const { vectors, exhaustive } = inputVectors(inPorts);
+    let unstable = false;
+    const rows: TestRow[] = vectors.map((vec) => {
+      const env: Record<string, number> = {};
+      inPorts.forEach((p, i) => (env[p.name] = vec[i]));
+      const expected = outPorts.map((p, i) => exprs[i](env) & maskOf(p.width));
+      const stable = apply(vec);
+      if (!stable) unstable = true;
+      const actual = read();
+      return { inputs: vec, expected, actual, ok: ready && stable && expected.every((e, i) => e === actual[i]) };
+    });
+    if (unstable) problems.push('Die Schaltung kommt nicht zur Ruhe (ein Signal schwingt).');
+    return { kind: 'comb', rows, passed: ready && rows.every((r) => r.ok), problems, exhaustive };
   }
-  return { rows, passed: missing.length === 0 && rows.every((r) => r.ok), missing, exhaustive };
+
+  // Testablauf
+  const current: Record<string, number> = Object.fromEntries(inPorts.map((p) => [p.name, 0]));
+  const vec = () => inPorts.map((p) => current[p.name]);
+  let unstableSeq = !apply(vec());
+  const rows: TestRow[] = spec.steps.map((step) => {
+    for (const [k, v] of Object.entries(step.set ?? {})) {
+      const port = inPorts.find((p) => p.name === k);
+      if (port) current[k] = v & maskOf(port.width);
+    }
+    let stable = apply(vec());
+    if (step.clock) {
+      for (const p of inPorts) {
+        if (p.name.toLowerCase() === 'clk') {
+          current[p.name] = 1;
+          stable = apply(vec()) && stable;
+          current[p.name] = 0;
+          stable = apply(vec()) && stable;
+        }
+      }
+    }
+    const actual = read();
+    const expected = outPorts.map((p) => (step.expect && p.name in step.expect ? step.expect[p.name] & maskOf(p.width) : null));
+    if (!stable) unstableSeq = true;
+    const ok = ready && stable && expected.every((e, i) => e === null || e === actual[i]);
+    return { inputs: vec(), expected, actual, ok, note: step.note, clock: step.clock };
+  });
+  if (unstableSeq) problems.push('Die Schaltung kommt nicht zur Ruhe (ein Signal schwingt).');
+  return { kind: 'seq', rows, passed: ready && !unstableSeq && rows.every((r) => r.ok), problems, exhaustive: true };
 }
 
-/** Wahrheitstabelle ohne Sollwerte (Freie Werkstatt). */
+/** Wahrheitstabelle ohne Sollwerte (Freie Werkstatt). Nur für Schaltungen ohne Gedächtnis. */
 export function truthTable(c: Compiled): { inputs: number[]; outputs: number[]; stable: boolean }[] | null {
-  if (c.inputs.length > 8) return null;
-  const { combos } = inputCombos(c.inputs.length);
-  let prev: Uint8Array | undefined;
-  return combos.map((ins) => {
+  const total = c.inputs.reduce((s, i) => s + i.width, 0);
+  if (total > 8 || c.dffs.length > 0 || c.schedule.some((s) => s.cyclic)) return null;
+  const { vectors } = inputVectors(c.inputs.map((i) => ({ name: i.label, width: i.width })));
+  const sim = new Simulation(c);
+  return vectors.map((vec) => {
     const map = new Map<string, number>();
-    c.inputs.forEach((n, i) => map.set(n.nodeId, ins[i]));
-    const res = evaluate(c, map, prev);
-    prev = res.values;
-    return { inputs: ins, outputs: c.outputs.map((o) => res.values[o.net]), stable: res.stable };
+    c.inputs.forEach((n, i) => map.set(n.nodeId, vec[i]));
+    const stable = sim.settle(map);
+    return { inputs: vec, outputs: c.outputs.map((o) => sim.values[o.net]), stable };
   });
 }

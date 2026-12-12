@@ -26,7 +26,7 @@ export function HelpPanel({ level, tier, setTier, report, circuit, lib, stable, 
       if (n.kind !== 'COMP') continue;
       const def = lib[n.type ?? ''];
       def?.inputs.forEach((pin, i) => {
-        if (!circuit.wires.some((w) => w.to.node === n.id && w.to.pin === i)) open.push(`${def.name} (Eingang ${pin})`);
+        if (!circuit.wires.some((w) => w.to.node === n.id && w.to.pin === i)) open.push(`${def.name} (Eingang ${pin.name})`);
       });
     }
     if (open.length) {
@@ -36,20 +36,26 @@ export function HelpPanel({ level, tier, setTier, report, circuit, lib, stable, 
         </li>,
       );
     }
+    for (const prob of report.problems) items.push(<li key={prob}>{prob}</li>);
     const unconnected = level.outputs.filter(
-      (l) => !circuit.wires.some((w) => w.to.node === `out_${l}`),
+      (p) => !circuit.wires.some((w) => w.to.node === `out_${p.name}`),
     );
-    if (unconnected.length) items.push(<li key="out">Nicht angeschlossen: Ausgang {unconnected.join(', ')}.</li>);
+    if (unconnected.length) items.push(<li key="out">Nicht angeschlossen: Ausgang {unconnected.map((p) => p.name).join(', ')}.</li>);
     const fail = report.rows.find((r) => !r.ok);
     if (fail) {
-      const ins = level.inputs.map((l, i) => `${l}=${fail.inputs[i]}`).join(', ');
+      const ins = level.inputs.map((p, i) => `${p.name}=${fail.inputs[i]}`).join(', ');
       const wrong = level.outputs
-        .map((l, i) => (fail.expected[i] !== fail.actual[i] ? `${l} sollte ${fail.expected[i]} sein, ist aber ${fail.actual[i]}` : null))
+        .map((p, i) =>
+          fail.expected[i] !== null && fail.expected[i] !== fail.actual[i]
+            ? `${p.name} sollte ${fail.expected[i]} sein, ist aber ${fail.actual[i]}`
+            : null,
+        )
         .filter(Boolean)
         .join('; ');
       items.push(
         <li key="row">
-          Bei <b>{ins}</b>: {wrong}.{' '}
+          {fail.note ? <>Schritt „{fail.note}“: </> : <>Bei <b>{ins}</b>: </>}
+          {wrong}.{' '}
           <button className="link" onClick={() => onPickRow(fail.inputs)}>Schalter so einstellen</button> und dem
           Signal Schritt für Schritt folgen – die Signalansicht zeigt dir jeden Wert.
         </li>,

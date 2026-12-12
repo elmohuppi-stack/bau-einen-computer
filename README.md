@@ -19,5 +19,13 @@ npm run build   # statischer Build in dist/
 | `src/ui` | SVG-Schaltungseditor, Arbeitsbereich, Wahrheitstabelle, gestufte Hilfe |
 | `src/storage` | Spielstand in IndexedDB |
 
-Einziger fest eingebauter Baustein ist **NAND**. Jede gelöste Aufgabe wird zu einem Baustein in der Bibliothek,
+## Simulation
+
+- **Busse:** Anschlüsse haben eine Breite (1–16 Bit). Teiler und Bündler zerlegen und fügen Busse zusammen. Falsche Breiten werden an der Leitung angezeigt.
+- **Deterministisch:** Der Gatter-Graph wird in Schleifen (starke Zusammenhangskomponenten) und schleifenfreie Teile zerlegt. Schleifenfreie Teile werden einmal in Abhängigkeitsreihenfolge berechnet. In Schleifen (Latch aus NAND) rechnen alle Gatter gleichzeitig aus dem Zustand des vorigen Schritts; das Ergebnis hängt nicht von der Reihenfolge ab, schwingende Schaltungen werden erkannt.
+- **Takt:** Das D-Flip-Flop (`DFF`) ist der zweite Grundbaustein. Alle Flip-Flops einer Taktflanke tasten gleichzeitig ab.
+- **Abkürzung:** Kleine, rein kombinatorische Bausteine (bis 12 Eingangsbits) werden aus ihrer eigenen Schaltung in eine Tabelle übersetzt und nicht mehr in Gatter zerlegt. Das Verhalten ist identisch (durch Tests belegt). Der Baustein, in den man hineinschaut, wird immer vollständig zerlegt und zeigt echte Signale.
+- **Aufgaben sind Daten:** `spec` ist entweder `expr` (Ausdrücke wie `(a + b + cin) >> 4`) oder `seq` (Testablauf mit Schritten und Taktimpulsen).
+
+Einziger kombinatorischer Grundbaustein ist **NAND**. Jede gelöste Aufgabe wird zu einem Baustein in der Bibliothek,
 und spätere Aufgaben verwenden genau diese selbst gebauten Bausteine (NOT → AND → OR → XOR → Halbaddierer → Volladdierer → 4-Bit-Addierer).

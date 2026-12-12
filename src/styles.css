@@ -225,3 +225,25 @@ button.wide { width: 100%; }
 .place-ghost .node { opacity: 0.85; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.5)); }
 .place-ghost .node-body { stroke: var(--accent); stroke-width: 2; }
 body.placing, body.placing * { cursor: grabbing !important; }
+
+/* Busse, Konstanten, Eigenschaften */
+.wire.bus .wire-line { stroke-width: 6; }
+.wire.bus.selected .wire-line { stroke-width: 8; }
+.wire.bad .wire-line { stroke: var(--bad); stroke-dasharray: 6 4; }
+.bad-label { fill: var(--bad); font-size: 11px; font-weight: 700; }
+.bus-badge rect { fill: var(--bg); stroke: #4e5c6e; stroke-width: 1.5; }
+.wire.on .bus-badge rect { stroke: var(--on); }
+.bus-badge text { fill: var(--text); font-size: 11px; font-weight: 700; font-family: ui-monospace, monospace; }
+.pin.bus { stroke-width: 3; }
+.bus-value { font-family: ui-monospace, monospace; font-size: 16px; font-weight: 700; fill: var(--muted); }
+.bus-value.on { fill: var(--on); }
+.bus-minus { fill: var(--muted); font-size: 16px; font-weight: 700; }
+.node.const .node-body { fill: #1d2835; stroke: #4a5c70; }
+.card.inspector { padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.inspector label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+.inspector input, .inspector select {
+  font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border);
+  border-radius: 6px; padding: 5px 7px;
+}
+.row-buttons { display: flex; gap: 8px; margin-top: 10px; }
+.row-buttons button { flex: 1; }

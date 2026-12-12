@@ -1,12 +1,12 @@
-import type { Circuit } from '../engine/types';
+import type { Circuit, Port } from '../engine/types';
 
 export interface LevelIo {
-  inputs: string[];
-  outputs: string[];
+  inputs: Port[];
+  outputs: Port[];
 }
 
-export const inId = (label: string) => `in_${label}`;
-export const outId = (label: string) => `out_${label}`;
+export const inId = (name: string) => `in_${name}`;
+export const outId = (name: string) => `out_${name}`;
 
 /** Startschaltung einer Aufgabe: fest platzierte, beschriftete Ein- und Ausgänge. */
 export function startCircuit(io: LevelIo): Circuit {
@@ -14,19 +14,21 @@ export function startCircuit(io: LevelIo): Circuit {
   const top = (n: number) => 260 - ((n - 1) * gap) / 2;
   return {
     nodes: [
-      ...io.inputs.map((l, i) => ({
-        id: inId(l),
+      ...io.inputs.map((p, i) => ({
+        id: inId(p.name),
         kind: 'INPUT' as const,
-        label: l,
+        label: p.name,
+        width: p.width > 1 ? p.width : undefined,
         x: 40,
         y: Math.max(20, top(io.inputs.length)) + i * gap,
         fixed: true,
       })),
-      ...io.outputs.map((l, i) => ({
-        id: outId(l),
+      ...io.outputs.map((p, i) => ({
+        id: outId(p.name),
         kind: 'OUTPUT' as const,
-        label: l,
-        x: 680,
+        label: p.name,
+        width: p.width > 1 ? p.width : undefined,
+        x: p.width > 1 ? 640 : 680,
         y: Math.max(20, top(io.outputs.length)) + i * gap,
         fixed: true,
       })),
@@ -38,7 +40,7 @@ export function startCircuit(io: LevelIo): Circuit {
 export interface SolutionBuilder {
   /** Fügt einen Baustein hinzu und gibt seine ID zurück. */
   add(type: string, x: number, y: number): string;
-  /** Leitung von Ausgang (from, fromPin) zu Eingang (to, toPin). Ein-/Ausgänge per Beschriftung: "in:A", "out:S". */
+  /** Leitung von Ausgang (from, fromPin) zu Eingang (to, toPin). Ein-/Ausgänge per Name: "in:A", "out:S". */
   wire(from: string, fromPin: number, to: string, toPin: number): void;
 }
 

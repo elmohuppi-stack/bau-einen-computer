@@ -1,6 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { pinKey } from '../engine/compile';
-import { nodeSize, pinPos } from '../engine/layout';
+import { nodeSize, pinPos, pinWidth } from '../engine/layout';
 import { NodeView } from './NodeView';
 import { newId, type Circuit, type CNode, type Library, type NodeKind, type Wire } from '../engine/types';
 
@@ -26,6 +26,7 @@ function PlaceGhost({ place, lib, k }: { place: Placing; lib: Library; k: number
   const node: CNode = { id: 'ghost', kind: place.kind, type: place.type, x: 0, y: 0 };
   if (place.kind === 'INPUT') node.label = 'a';
   if (place.kind === 'OUTPUT') node.label = 'out';
+  if (place.kind === 'CONST') node.value = 1;
   const { w, h } = nodeSize(node, lib);
   return (
     <svg className="place-ghost">
@@ -46,13 +47,18 @@ interface Props {
   /** Signalansicht: Werte an allen Pins und animierter Signalfluss. */
   signalView: boolean;
   highlight: Set<string>;
+  /** Leitungen mit falscher Breite (rot). */
+  badWires: Set<string>;
   onChange: (c: Circuit, record: boolean) => void;
-  onToggleInput: (nodeId: string) => void;
+  /** Klick auf einen Schalter: bei 1 Bit umlegen, bei einem Bus um delta (−1/+1) ändern. */
+  onToggleInput: (nodeId: string, delta: number) => void;
+  /** Doppelklick auf einen Bus-Schalter: Wert eingeben. */
+  onPromptInput: (nodeId: string) => void;
   onOpen: (nodeId: string) => void;
-  onRename: (nodeId: string) => void;
+  onSelect?: (sel: Sel) => void;
 }
 
-type Sel = { type: 'node' | 'wire'; id: string } | null;
+export type Sel = { type: 'node' | 'wire'; id: string } | null;
 
 type Drag =
   | { mode: 'pan'; sx: number; sy: number; vx: number; vy: number; moved: boolean }
@@ -68,10 +74,14 @@ function wirePath(x1: number, y1: number, x2: number, y2: number): string {
 }
 
 export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref) {
-  const { circuit, lib, path, readonly, valueOf, signalView, highlight } = props;
+  const { circuit, lib, path, readonly, valueOf, signalView, highlight, badWires } = props;
   const svgRef = useRef<SVGSVGElement>(null);
   const [view, setView] = useState({ x: 0, y: 0, k: 1 });
-  const [sel, setSel] = useState<Sel>(null);
+  const [sel, setSelState] = useState<Sel>(null);
+  const setSel = useCallback((s: Sel) => {
+    setSelState(s);
+    latest.current.onSelect?.(s);
+  }, []);
   const [temp, setTemp] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
   const drag = useRef<Drag | null>(null);
   const [place, setPlace] = useState<Placing | null>(null);
@@ -113,7 +123,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   useEffect(() => {
     fit();
     setSel(null);
-  }, [path, fit]);
+  }, [path, fit, setSel]);
 
   useEffect(() => {
     const svg = svgRef.current!;
@@ -136,16 +146,25 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         pos = { x: center.x - 55 + off, y: center.y - 30 + off };
       }
       const node: CNode = { id: newId('n'), kind, type, x: snap(pos.x), y: snap(pos.y) };
-      if (kind !== 'COMP') {
-        const count = c.nodes.filter((n) => n.kind === kind).length;
-        node.label = kind === 'INPUT' ? String.fromCharCode(97 + (count % 26)) : `out${count || ''}`;
+      if (kind === 'INPUT' || kind === 'OUTPUT') {
+        const used = new Set(c.nodes.filter((n) => n.kind === kind).map((n) => n.label));
+        let label = '';
+        if (kind === 'INPUT') {
+          for (let i = 0; i < 26 && !label; i++) if (!used.has(String.fromCharCode(97 + i))) label = String.fromCharCode(97 + i);
+          if (!label) label = `in${used.size}`;
+        } else {
+          label = 'out';
+          for (let i = 2; used.has(label); i++) label = `out${i}`;
+        }
+        node.label = label;
+      } else if (kind === 'CONST') {
+        node.value = 1;
       }
       onChange({ ...c, nodes: [...c.nodes, node] }, true);
       setSel({ type: 'node', id: node.id });
     },
-    [toWorld],
+    [toWorld, setSel],
   );
-
 
   // Löschen per Tastatur
   useEffect(() => {
@@ -173,7 +192,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [sel, readonly]);
+  }, [sel, readonly, setSel]);
 
   // Zoomen mit dem Mausrad (nicht-passiver Listener, damit die Seite nicht scrollt)
   useEffect(() => {
@@ -254,10 +273,14 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         const now = performance.now();
         const dbl = lastClick.current?.id === n.id && now - lastClick.current.t < 350;
         lastClick.current = dbl ? null : { id: n.id, t: now };
-        if (n.kind === 'INPUT' && !readonly) latest.current.onToggleInput(n.id);
+        if (n.kind === 'INPUT' && !readonly) {
+          const w = nodeSize(n, latest.current.lib).w;
+          const delta = (n.width ?? 1) > 1 && toWorld(e.clientX, e.clientY).x < n.x + w / 2 ? -1 : 1;
+          latest.current.onToggleInput(n.id, delta);
+        }
         if (dbl) {
           if (n.kind === 'COMP') latest.current.onOpen(n.id);
-          else if (!readonly && !n.fixed) latest.current.onRename(n.id);
+          else if (n.kind === 'INPUT' && (n.width ?? 1) > 1 && !readonly) latest.current.onPromptInput(n.id);
         }
       }
     } else {
@@ -325,7 +348,6 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   useImperativeHandle(ref, () => ({ addNode, fit, beginPlace }), [addNode, fit, beginPlace]);
 
   const val = (node: string, dir: 'i' | 'o', pin: number) => valueOf(pinKey(path, node, dir, pin));
-  const cls = (v: number | undefined) => (v === 1 ? 'on' : v === 0 ? 'off' : 'unknown');
   const nodeById = new Map(circuit.nodes.map((n) => [n.id, n]));
 
   return (
@@ -365,17 +387,31 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
             const p1 = pinPos(a, lib, 'o', w.from.pin);
             const p2 = pinPos(b, lib, 'i', w.to.pin);
             const v = val(w.from.node, 'o', w.from.pin);
+            const width = pinWidth(a, lib, 'o', w.from.pin);
             const d = wirePath(p1.x, p1.y, p2.x, p2.y);
             const selected = sel?.type === 'wire' && sel.id === w.id;
+            const state = v === undefined ? 'unknown' : v === 0 ? 'off' : 'on';
+            const bad = badWires.has(w.id) && path === '';
             return (
-              <g key={w.id} className={`wire ${cls(v)} ${selected ? 'selected' : ''}`}>
+              <g key={w.id} className={`wire ${state} ${width > 1 ? 'bus' : ''} ${bad ? 'bad' : ''} ${selected ? 'selected' : ''}`}>
                 <path d={d} className="wire-hit" onPointerDown={(e) => {
                   if (readonly) return;
                   e.stopPropagation();
                   setSel({ type: 'wire', id: w.id });
                 }} />
                 <path d={d} className="wire-line" />
-                {signalView && v === 1 && <path d={d} className="wire-flow" />}
+                {signalView && v !== undefined && v !== 0 && width === 1 && <path d={d} className="wire-flow" />}
+                {width > 1 && v !== undefined && (
+                  <g className="bus-badge" pointerEvents="none">
+                    <rect x={(p1.x + p2.x) / 2 - 18} y={(p1.y + p2.y) / 2 - 9} width={36} height={18} rx={9} />
+                    <text x={(p1.x + p2.x) / 2} y={(p1.y + p2.y) / 2 + 4} textAnchor="middle">{v}</text>
+                  </g>
+                )}
+                {bad && (
+                  <text x={(p1.x + p2.x) / 2} y={(p1.y + p2.y) / 2 - 14} textAnchor="middle" className="bad-label" pointerEvents="none">
+                    {width} ≠ {pinWidth(b, lib, 'i', w.to.pin)} Bit
+                  </text>
+                )}
               </g>
             );
           })}

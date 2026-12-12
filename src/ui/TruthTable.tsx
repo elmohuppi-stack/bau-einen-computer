@@ -1,6 +1,6 @@
 interface Row {
   inputs: number[];
-  expected?: number[];
+  expected?: (number | null)[];
   actual: number[];
   ok?: boolean;
 }
@@ -46,12 +46,14 @@ export function TruthTable({ inputs, outputs, rows, current, onPick }: Props) {
                 onClick={() => onPick(r.inputs)}
                 title="Klicken, um die Schalter so einzustellen"
               >
-                {r.inputs.map((v, i) => <td key={`i${i}`} className={`bit b${v}`}>{v}</td>)}
-                {r.expected?.map((v, i) => <td key={`e${i}`} className={`bit b${v} sep${i === 0 ? ' first' : ''}`}>{v}</td>)}
+                {r.inputs.map((v, i) => <td key={`i${i}`} className={`bit b${v === 0 ? 0 : 1}`}>{v}</td>)}
+                {r.expected?.map((v, i) => (
+                  <td key={`e${i}`} className={`bit b${v === 0 ? 0 : 1} sep${i === 0 ? ' first' : ''}`}>{v === null ? '–' : v}</td>
+                ))}
                 {r.actual.map((v, i) => (
                   <td
                     key={`a${i}`}
-                    className={`bit b${v} ${i === 0 ? 'first' : ''} ${r.expected && r.expected[i] !== v ? 'wrong' : ''}`}
+                    className={`bit b${v === 0 ? 0 : 1} ${i === 0 ? 'first' : ''} ${r.expected && r.expected[i] !== null && r.expected[i] !== v ? 'wrong' : ''}`}
                   >
                     {v}
                   </td>

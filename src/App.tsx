@@ -5,7 +5,7 @@ import type { Circuit, Library } from './engine/types';
 import { startCircuit } from './levels/builder';
 import { CHAPTERS, LEVELS, levelById } from './levels/levels';
 import { defFromCircuit, defFromLevel } from './levels/progress';
-import { emptySave, loadSave, writeSave, type SaveState } from './storage/db';
+import { emptySave, exportSave, importSave, loadSave, writeSave, type SaveState } from './storage/db';
 import { Workspace } from './ui/Workspace';
 
 type Screen = { kind: 'map' } | { kind: 'level'; id: string } | { kind: 'sandbox' };
@@ -39,6 +39,8 @@ export function App() {
     [screen, persistLevel],
   );
   const sandboxPersist = useCallback((c: Circuit) => setSave((s) => (s ? { ...s, sandbox: c } : s)), []);
+
+  const fileInput = useRef<HTMLInputElement>(null);
 
   if (!save) return <div className="loading">Lade Werkstatt …</div>;
 
@@ -165,6 +167,31 @@ export function App() {
               ))}
             </ul>
             {built.length === 0 && <p className="muted small">Jedes gelöste Gatter landet hier als Baustein.</p>}
+          </div>
+          <div className="card">
+            <h3>Sicherung</h3>
+            <p className="muted small">Dein Fortschritt liegt nur in diesem Browser. Sichere ihn als Datei, bevor du Browserdaten löschst oder das Gerät wechselst.</p>
+            <div className="row-buttons">
+              <button onClick={() => exportSave(save)}>Exportieren</button>
+              <button onClick={() => fileInput.current?.click()}>Importieren</button>
+            </div>
+            <input
+              ref={fileInput}
+              type="file"
+              accept="application/json,.json"
+              hidden
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file) return;
+                const imported = await importSave(file);
+                if (!imported) {
+                  window.alert('Diese Datei ist kein gültiger Spielstand.');
+                } else if (window.confirm('Den aktuellen Fortschritt durch den Spielstand aus der Datei ersetzen?')) {
+                  setSave(imported);
+                }
+              }}
+            />
           </div>
           <button
             className="ghost small"
