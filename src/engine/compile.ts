@@ -221,7 +221,9 @@ export function compile(circuit: Circuit, lib: Library, opts: CompileOptions = {
         });
 
         const prim = PRIMITIVES[type];
-        if (prim) {
+        // Ein Grundbaustein mit Innenleben (NAND aus Relais) wird nur beim Hineinschauen zerlegt.
+        const expandPrimitive = !!prim && !!prim.def.circuit && drillPrefixes.has(`${path}${n.id}/`);
+        if (prim && !expandPrimitive) {
           if (prim.def.sequential) {
             rawDffs.push({ d: insK[0], clk: insK[1], q: outsK[0] });
           } else {

@@ -4,6 +4,8 @@ import type { Circuit, ComponentDef, Library } from '../engine/types';
 export interface SaveState {
   version: 2;
   completed: string[];
+  /** Aufgaben, die nur mit geladener Musterlösung bestanden wurden. */
+  assisted: string[];
   /** Selbst gebaute Bausteine (aus Aufgaben und der Freien Werkstatt). Jeder Baustein ist eine unveränderliche Kopie. */
   library: Library;
   /** Zwischenstände je Aufgabe. */
@@ -14,6 +16,7 @@ export interface SaveState {
 export const emptySave = (): SaveState => ({
   version: 2,
   completed: [],
+  assisted: [],
   library: {},
   drafts: {},
   sandbox: null,
@@ -62,6 +65,7 @@ export function migrate(raw: unknown): SaveState | null {
   return {
     ...base,
     completed: done,
+    assisted: Array.isArray(r.assisted) ? r.assisted.filter((x): x is string => typeof x === 'string') : [],
     library,
     drafts,
     sandbox: r.sandbox && typeof r.sandbox === 'object' ? (r.sandbox as Circuit) : null,

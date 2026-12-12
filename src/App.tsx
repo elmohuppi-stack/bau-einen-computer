@@ -3,7 +3,7 @@ import { countGates } from './engine/compile';
 import { PRIMITIVE_DEFS } from './engine/primitives';
 import type { Circuit, Library } from './engine/types';
 import { startCircuit } from './levels/builder';
-import { CHAPTERS, LEVELS, levelById } from './levels/levels';
+import { CHAPTERS, LEVELS, isLevelUnlocked, levelById } from './levels/levels';
 import { defFromCircuit, defFromLevel } from './levels/progress';
 import { emptySave, exportSave, importSave, loadSave, writeSave, type SaveState } from './storage/db';
 import { Workspace } from './ui/Workspace';
@@ -28,7 +28,7 @@ export function App() {
 
   const lib: Library = useMemo(() => ({ ...PRIMITIVE_DEFS, ...(save?.library ?? {}) }), [save?.library]);
 
-  const isUnlocked = (i: number) => i === 0 || !!save?.completed.includes(LEVELS[i - 1].id);
+  const isUnlocked = (i: number) => isLevelUnlocked(i, save?.completed ?? []);
 
   const persistLevel = useCallback(
     (id: string) => (c: Circuit) => setSave((s) => (s ? { ...s, drafts: { ...s.drafts, [id]: c } } : s)),
@@ -53,8 +53,19 @@ export function App() {
         key={level.id}
         lib={lib}
         level={level}
-        initial={save.drafts[level.id] ?? startCircuit(level)}
+        initial={save.drafts[level.id] ?? level.start ?? startCircuit(level)}
         completed={save.completed.includes(level.id)}
+        assisted={save.assisted.includes(level.id)}
+        onAssist={(on) =>
+          setSave((s) => {
+            if (!s) return s;
+            const has = s.assisted.includes(level.id);
+            if (on === has) return s;
+            // Eine ohne Hilfe gelöste Aufgabe wird nicht nachträglich zur Hilfsaufgabe.
+            if (on && s.completed.includes(level.id)) return s;
+            return { ...s, assisted: on ? [...s.assisted, level.id] : s.assisted.filter((x) => x !== level.id) };
+          })
+        }
         nextLevel={next}
         onPersist={levelPersist}
         onSolved={(c) =>
@@ -137,6 +148,9 @@ export function App() {
                         >
                           <span className="lv-status">{done ? '✓' : open ? '▶' : '🔒'}</span>
                           <span className="lv-title">{l.title}</span>
+                          {l.tag && <span className="lv-tag">{l.tag}{l.optional ? ' · Zusatz' : ''}</span>}
+                          {!l.tag && l.optional && <span className="lv-tag">Zusatz</span>}
+                          {done && save.assisted.includes(l.id) && <span className="lv-tag assisted">mit Lösung</span>}
                           {l.produces && <span className="lv-produces">→ {l.produces.name}</span>}
                         </button>
                       );
@@ -158,7 +172,7 @@ export function App() {
             <h3>Deine Bibliothek</h3>
             <ul className="library">
               <li>
-                <b>NAND</b> <span className="muted small">Grundbaustein</span>
+                <b>NAND</b> <span className="muted small">Grundbaustein (aus Relais)</span>
               </li>
               {built.map((d) => (
                 <li key={d.id}>

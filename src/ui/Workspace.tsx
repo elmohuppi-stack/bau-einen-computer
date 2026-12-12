@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { compile, countGates } from '../engine/compile';
 import { Simulation } from '../engine/simulate';
 import { cloneCircuit, maskOf, MAX_WIDTH, type Circuit, type CNode, type ComponentDef, type Library, type NodeKind } from '../engine/types';
-import { runSpec, truthTable, type TestReport } from '../engine/validate';
-import { inId } from '../levels/builder';
+import { truthTable } from '../engine/validate';
+import { inId, startCircuit } from '../levels/builder';
+import { nandCountOf, runLevel, type LevelReport } from '../levels/check';
 import type { Level } from '../levels/levels';
 import { Canvas, type CanvasHandle, type Sel } from './Canvas';
 import { HelpPanel } from './HelpPanel';
@@ -14,6 +15,9 @@ interface Props {
   level?: Level;
   initial: Circuit;
   completed: boolean;
+  /** Die Aufgabe wurde mit geladener Musterlösung gelöst bzw. die Lösung ist geladen. */
+  assisted?: boolean;
+  onAssist?: (on: boolean) => void;
   nextLevel?: Level;
   onPersist: (c: Circuit) => void;
   onSolved: (c: Circuit) => void;
@@ -46,7 +50,7 @@ export function Workspace(props: Props) {
   const [drill, setDrill] = useState<string[]>([]);
   const [signalView, setSignalView] = useState(false);
   const [helpTier, setHelpTier] = useState(0);
-  const [checked, setChecked] = useState<TestReport | null>(null);
+  const [checked, setChecked] = useState<LevelReport | null>(null);
   const [success, setSuccess] = useState(false);
   const [introOpen, setIntroOpen] = useState(!props.completed && !!level);
   const [toast, setToast] = useState<string | null>(null);
@@ -123,8 +127,8 @@ export function Workspace(props: Props) {
   const valueOf = useCallback((key: string) => sim.valueOf(key), [sim]);
 
   const report = useMemo(
-    () => (level ? runSpec(testCompiled, level.inputs, level.outputs, level.spec) : null),
-    [testCompiled, level],
+    () => (level ? runLevel(circuit, lib, level, testCompiled) : null),
+    [testCompiled, level], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const freeTable = useMemo(() => (level ? null : truthTable(testCompiled)), [testCompiled, level]);
   const hasClock = testCompiled.dffs.length > 0 || testCompiled.inputs.some((i) => i.label.toLowerCase() === 'clk');
@@ -162,7 +166,7 @@ export function Workspace(props: Props) {
     const node = view.circuit.nodes.find((n) => n.id === nodeId);
     const def = node && lib[node.type ?? ''];
     if (!def) return;
-    if (def.primitive) {
+    if (def.primitive && !def.circuit) {
       setToast(`${def.name} ist ein elementarer Baustein: ${def.description}`);
       return;
     }
@@ -197,6 +201,20 @@ export function Workspace(props: Props) {
     ? level.inputs.map((p) => inputs[inId(p.name)] ?? 0)
     : testCompiled.inputs.map((i) => inputs[i.nodeId] ?? 0);
 
+  const nandNow = useMemo(
+    () => (level?.maxNand !== undefined ? nandCountOf(circuit, lib) : 0),
+    [structure, lib, level], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
+  const restart = () => {
+    if (!level) return;
+    setCircuit(cloneCircuit(level.start ?? startCircuit(level)), true);
+    setDrill([]);
+    setInputs({});
+    props.onAssist?.(false);
+    setTimeout(() => canvas.current?.fit(), 0);
+  };
+
   // --- Prüfen ---
   const check = () => {
     if (!report) return;
@@ -219,12 +237,13 @@ export function Workspace(props: Props) {
       name: d.name,
       hint: `${d.description ?? ''}${d.primitive ? '' : ` Besteht aus ${countGates(d.id, lib)} NAND-Gattern.`}`,
     });
-    if (level) return level.palette.filter((id) => lib[id]).map((id) => comp(lib[id]));
+    const constItem: PaletteItem = { key: 'CONST', kind: 'CONST', name: 'Konstante', hint: 'Ein fester Wert, z. B. dauerhaft 1' };
+    if (level) return level.palette.map((id) => (id === 'CONST' ? constItem : lib[id] ? comp(lib[id]) : null)).filter((x): x is PaletteItem => !!x);
     return [
       { key: 'IN', kind: 'INPUT', name: 'Schalter', hint: 'Eingang der Schaltung (Breite einstellbar)' },
       { key: 'OUT', kind: 'OUTPUT', name: 'Lampe', hint: 'Ausgang der Schaltung (Breite einstellbar)' },
       { key: 'CONST', kind: 'CONST', name: 'Konstante', hint: 'Ein fester Wert, z. B. dauerhaft 1' },
-      ...Object.values(lib).map(comp),
+      ...Object.values(lib).filter((d) => !d.hidden).map(comp),
     ];
   }, [level, lib]);
 
@@ -283,10 +302,11 @@ export function Workspace(props: Props) {
     setToast(err ?? `„${name.trim()}“ ist jetzt in deiner Bibliothek.`);
   };
 
-  const tableRows = report
-    ? report.exhaustive
-      ? report.rows
-      : [...report.rows.filter((r) => !r.ok), ...report.rows.filter((r) => r.ok)].slice(0, MAX_TABLE_ROWS)
+  const shown = checked ?? report;
+  const tableRows = shown
+    ? shown.exhaustive
+      ? shown.rows
+      : [...shown.rows.filter((r) => !r.ok), ...shown.rows.filter((r) => r.ok)].slice(0, MAX_TABLE_ROWS)
     : [];
 
   return (
@@ -435,7 +455,17 @@ export function Workspace(props: Props) {
             <div className="card goal">
               <h3>Ziel</h3>
               <p>{level.goal}</p>
+              {level.maxNand !== undefined && (
+                <p className={`small ${nandNow > level.maxNand ? 'fail' : 'muted'}`}>
+                  NAND-Gatter: {nandNow} von höchstens {level.maxNand}
+                </p>
+              )}
               <button className="primary wide" onClick={check}>Schaltung prüfen</button>
+              {props.assisted && (
+                <button className="ghost wide" onClick={restart} title="Beginne die Aufgabe noch einmal von vorn, diesmal ohne die Musterlösung">
+                  Neu beginnen (ohne Lösung)
+                </button>
+              )}
               {checked && !checked.passed && (
                 <p className="fail">
                   {checked.rows.filter((r) => !r.ok).length} von {checked.rows.length} Tests fehlgeschlagen.
@@ -444,7 +474,9 @@ export function Workspace(props: Props) {
               {checked && !checked.passed && checked.problems.length > 0 && (
                 <p className="fail small">{checked.problems[0]}</p>
               )}
-              {props.completed && !checked && <p className="ok small">✓ Bereits gelöst</p>}
+              {props.completed && !checked && (
+                <p className="ok small">{props.assisted ? '✓ Gelöst (mit Musterlösung)' : '✓ Bereits gelöst'}</p>
+              )}
             </div>
           )}
 
@@ -458,7 +490,8 @@ export function Workspace(props: Props) {
                   rows={tableRows.map((r) => ({ inputs: r.inputs, expected: r.expected, actual: r.actual, ok: r.ok }))}
                   current={currentRow}
                   onPick={setRow}
-                  showActual
+                  showActual={!!checked}
+                  hideExpected={level.hideExpected}
                 />
                 {!report.exhaustive && (
                   <p className="muted small">
@@ -495,6 +528,7 @@ export function Workspace(props: Props) {
               stable={sim.stable}
               onPickRow={setRow}
               onLoadSolution={() => {
+                props.onAssist?.(true);
                 setCircuit(cloneCircuit(level.solution), true);
                 setDrill([]);
                 setTimeout(() => canvas.current?.fit(), 0);
@@ -508,6 +542,7 @@ export function Workspace(props: Props) {
         <div className="modal-backdrop" onClick={() => setIntroOpen(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <h2>{level.title}</h2>
+            {level.tag && <p><span className="badge">{level.tag}</span></p>}
             {level.story.map((p, i) => <p key={i}>{p}</p>)}
             <p className="goal-line"><b>Ziel:</b> {level.goal}</p>
             <button className="primary" onClick={() => setIntroOpen(false)}>Los geht's</button>
@@ -523,6 +558,18 @@ export function Workspace(props: Props) {
               Deine Schaltung besteht alle {checked?.rows.length} Tests
               {checked && !checked.exhaustive ? ' (Randfälle und Stichproben)' : ''}.
             </p>
+            {props.assisted && (
+              <p className="muted">
+                Diese Aufgabe zählt als gelöst, aber du hast die Musterlösung benutzt. Versuche es später noch einmal allein: Mit „Neu beginnen“ startest du von vorn.
+              </p>
+            )}
+            {level.unlocks && (
+              <div className="new-part">
+                <span className="badge">Neuer Grundbaustein</span>
+                <b>{level.unlocks.name}</b>
+                <span className="muted">{level.unlocks.text}</span>
+              </div>
+            )}
             {level.produces && (
               <div className="new-part">
                 <span className="badge">Neuer Baustein</span>

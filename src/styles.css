@@ -247,3 +247,6 @@ body.placing, body.placing * { cursor: grabbing !important; }
 }
 .row-buttons { display: flex; gap: 8px; margin-top: 10px; }
 .row-buttons button { flex: 1; }
+
+.lv-tag { font-size: 11px; color: var(--accent, #7aa2ff); border: 1px solid currentColor; border-radius: 999px; padding: 0 7px; align-self: flex-start; }
+.lv-tag.assisted { color: var(--muted); }

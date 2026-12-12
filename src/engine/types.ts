@@ -57,6 +57,10 @@ export interface ComponentDef {
   primitive?: boolean;
   /** Elementarer Baustein mit Zustand (Flip-Flop). */
   sequential?: boolean;
+  /** Nicht in der Freien Werkstatt anbieten (z. B. geheime Bausteine in Rätselaufgaben). */
+  hidden?: boolean;
+  /** Anschlussnamen auch bei Bausteinen mit wenigen Anschlüssen anzeigen. */
+  labelPins?: boolean;
   inputs: Port[];
   outputs: Port[];
   /** Innere Schaltung (bei selbst gebauten Bausteinen). */

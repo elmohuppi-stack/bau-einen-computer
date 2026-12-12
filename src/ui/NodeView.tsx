@@ -148,7 +148,7 @@ export function NodeView({ node: n, lib, val, signalView, selected, highlight, r
       <text x={n.x + w / 2} y={n.y + h / 2 + 5} textAnchor="middle" className="node-title" pointerEvents="none">
         {title}
       </text>
-      {def && (def.inputs.length > 2 || def.outputs.length > 1) && (
+      {def && (def.labelPins || def.inputs.length > 2 || def.outputs.length > 1) && (
         <>
           {def.inputs.map((p, i) => {
             const pp = pinPos(n, lib, 'i', i);

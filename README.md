@@ -29,3 +29,12 @@ npm run build   # statischer Build in dist/
 
 Einziger kombinatorischer Grundbaustein ist **NAND**. Jede gelöste Aufgabe wird zu einem Baustein in der Bibliothek,
 und spätere Aufgaben verwenden genau diese selbst gebauten Bausteine (NOT → AND → OR → XOR → Halbaddierer → Volladdierer → 4-Bit-Addierer).
+
+## Lernpfad und Lernlogik
+
+- **Einstieg über Strom und Relais.** Die ersten Aufgaben (`VCC`, `RELAY`, `RELAY_NC`, `JOIN`) führen Reihen- und Parallelschaltung ein. Das NAND baut man dort aus Relais nach; es ist danach ein Grundbaustein, dessen Relais-Innenleben man per Doppelklick sieht (`NAND.circuit`, wird nur beim Hineinschauen zerlegt, simuliert wird direkt).
+- **Aufgabentypen:** Bauen, Reparatur (`start`), Optimieren (`maxNand`), Rätsel (`hideExpected`, versteckter Baustein `MYSTERY`). Zusatzaufgaben (`optional`) blockieren nichts.
+- **Prüfen:** `levels/check.ts` (`runLevel`) = Spezifikation plus NAND-Höchstzahl. Die Wahrheitstabelle zeigt die Ist-Werte erst nach „Schaltung prüfen“.
+- **Hilfe:** `levels/diagnose.ts` benennt konstante Ausgänge, ignorierte Eingänge und verwechselte Gatter.
+- **Musterlösung:** Wer sie lädt, markiert die Aufgabe als „mit Lösung“ (`SaveState.assisted`); „Neu beginnen“ hebt das auf.
+- Das Positionspapier steht in [docs/positionspapier.md](docs/positionspapier.md).

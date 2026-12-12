@@ -1,5 +1,6 @@
 import type { Circuit, Library } from '../engine/types';
 import type { TestReport } from '../engine/validate';
+import { diagnose } from '../levels/diagnose';
 import type { Level } from '../levels/levels';
 
 interface Props {
@@ -37,6 +38,7 @@ export function HelpPanel({ level, tier, setTier, report, circuit, lib, stable, 
       );
     }
     for (const prob of report.problems) items.push(<li key={prob}>{prob}</li>);
+    for (const d of diagnose(report, level)) items.push(<li key={d}>{d}</li>);
     const unconnected = level.outputs.filter(
       (p) => !circuit.wires.some((w) => w.to.node === `out_${p.name}`),
     );
@@ -90,7 +92,10 @@ export function HelpPanel({ level, tier, setTier, report, circuit, lib, stable, 
       {tier >= 4 && (
         <div className="tier">
           <h4>4 · {TIERS[3]}</h4>
-          <p>Du kannst eine Musterlösung laden. Deine aktuelle Schaltung lässt sich mit ↶ wiederherstellen.</p>
+          <p>
+            Du kannst eine Musterlösung laden. Deine aktuelle Schaltung lässt sich mit ↶ wiederherstellen. Die Aufgabe zählt
+            dann als „mit Lösung“ gelöst; mit „Neu beginnen“ kannst du es später noch einmal allein versuchen.
+          </p>
           <button onClick={onLoadSolution}>Lösung laden</button>
         </div>
       )}

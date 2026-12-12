@@ -40,6 +40,8 @@ export function startCircuit(io: LevelIo): Circuit {
 export interface SolutionBuilder {
   /** Fügt einen Baustein hinzu und gibt seine ID zurück. */
   add(type: string, x: number, y: number): string;
+  /** Fügt eine Konstante hinzu (Ausgang: Pin 0) und gibt ihre ID zurück. */
+  const(value: number, width: number, x: number, y: number): string;
   /** Leitung von Ausgang (from, fromPin) zu Eingang (to, toPin). Ein-/Ausgänge per Name: "in:A", "out:S". */
   wire(from: string, fromPin: number, to: string, toPin: number): void;
 }
@@ -54,6 +56,11 @@ export function buildSolution(io: LevelIo, build: (b: SolutionBuilder) => void):
     add(type, x, y) {
       const id = `s${++n}`;
       c.nodes.push({ id, kind: 'COMP', type, x, y });
+      return id;
+    },
+    const(value, width, x, y) {
+      const id = `s${++n}`;
+      c.nodes.push({ id, kind: 'CONST', value, width: width > 1 ? width : undefined, x, y });
       return id;
     },
     wire(from, fromPin, to, toPin) {

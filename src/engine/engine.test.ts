@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { LEVELS } from '../levels/levels';
+import { runLevel } from '../levels/check';
+import { diagnose } from '../levels/diagnose';
+import { LEVELS, isLevelUnlocked } from '../levels/levels';
 import { defFromLevel } from '../levels/progress';
 import { compile, countGates, pinKey } from './compile';
 import { compileExpr } from './expr';
@@ -37,11 +39,87 @@ describe('Lernpfad', () => {
       }
       const c = compile(level.solution, lib);
       expect(c.errors, level.id).toEqual([]);
-      const report = runSpec(c, level.inputs, level.outputs, level.spec);
+      const report = runLevel(level.solution, lib, level, c);
       expect(report.problems, level.id).toEqual([]);
       expect(report.passed, level.id).toBe(true);
       if (level.produces) lib[level.produces.id] = defFromLevel(level, level.solution);
     }
+  });
+
+  it('Reparaturaufgabe: die kaputte Startschaltung fällt durch, die Lösung besteht', () => {
+    const lib = libraryUpTo('repair-add4');
+    const lv = LEVELS.find((l) => l.id === 'repair-add4')!;
+    const bad = runLevel(lv.start!, lib, lv);
+    expect(bad.passed).toBe(false);
+    expect(runLevel(lv.solution, lib, lv).passed).toBe(true);
+  });
+
+  it('Optimierungsaufgabe: das 6-NAND-XOR ist zu groß, 4 NAND genügen', () => {
+    const lv = LEVELS.find((l) => l.id === 'xor4')!;
+    const lib = libraryUpTo('xor4');
+    const big = LEVELS.find((l) => l.id === 'xor')!.solution;
+    const r = runLevel(big, lib, lv);
+    expect(r.nandCount).toBe(6);
+    expect(r.passed).toBe(false);
+    expect(r.problems.join(' ')).toContain('höchstens 4');
+    const ok = runLevel(lv.solution, lib, lv);
+    expect(ok.nandCount).toBe(4);
+    expect(ok.passed).toBe(true);
+  });
+
+  it('Diagnose benennt das verwechselte Gatter und konstante Ausgänge', () => {
+    const lv = LEVELS.find((l) => l.id === 'xor')!;
+    const lib = libraryUpTo('xor');
+    // OR statt XOR bauen
+    const or = LEVELS.find((l) => l.id === 'or')!;
+    const orRep = runLevel(or.solution, libraryUpTo('or'), { ...lv, palette: [] } as typeof lv);
+    expect(orRep.passed).toBe(false);
+    expect(diagnose(orRep, lv).join(' ')).toContain('verhält sich wie OR');
+    const empty = runLevel({ nodes: lv.solution.nodes.filter((n) => n.kind !== 'COMP'), wires: [] }, lib, lv);
+    expect(diagnose(empty, lv).join(' ')).toContain('zeigt immer 0');
+  });
+
+  it('Rätselbaustein MYSTERY verhält sich wie der Multiplexer der Aufgabe', () => {
+    const lv = LEVELS.find((l) => l.id === 'mystery')!;
+    const c: Circuit = {
+      nodes: lv.solution.nodes.filter((n) => n.kind !== 'COMP'),
+      wires: [],
+    };
+    c.nodes.push({ id: 'm', kind: 'COMP', type: 'MYSTERY', x: 0, y: 0 });
+    ['a', 'b', 'c'].forEach((p, i) => c.wires.push({ id: `w${i}`, from: { node: `in_${p}`, pin: 0 }, to: { node: 'm', pin: i } }));
+    c.wires.push({ id: 'wo', from: { node: 'm', pin: 0 }, to: { node: 'out_out', pin: 0 } });
+    expect(runLevel(c, PRIMITIVE_DEFS, lv).passed).toBe(true);
+  });
+
+  it('das NAND aus Relais verhält sich beim Hineinschauen genauso wie als Grundbaustein', () => {
+    const c: Circuit = {
+      nodes: [
+        { id: 'a', kind: 'INPUT', label: 'a', x: 0, y: 0 },
+        { id: 'b', kind: 'INPUT', label: 'b', x: 0, y: 0 },
+        { id: 'g', kind: 'COMP', type: 'NAND', x: 0, y: 0 },
+        { id: 'o', kind: 'OUTPUT', label: 'o', x: 0, y: 0 },
+      ],
+      wires: [
+        { id: '1', from: { node: 'a', pin: 0 }, to: { node: 'g', pin: 0 } },
+        { id: '2', from: { node: 'b', pin: 0 }, to: { node: 'g', pin: 1 } },
+        { id: '3', from: { node: 'g', pin: 0 }, to: { node: 'o', pin: 0 } },
+      ],
+    };
+    for (const [a, b] of [[0, 0], [0, 1], [1, 0], [1, 1]]) {
+      const plain = run(c, PRIMITIVE_DEFS, { a, b });
+      const drilled = run(c, PRIMITIVE_DEFS, { a, b }, { drill: ['g'] });
+      expect(drilled.comp.gates.some((g) => g.type === 'RELAY_NC')).toBe(true);
+      const key = pinKey('', 'o', 'i', 0);
+      expect(drilled.sim.valueOf(key)).toBe(plain.sim.valueOf(key));
+      expect(plain.sim.valueOf(key)).toBe(a & b ? 0 : 1);
+    }
+  });
+
+  it('Zusatzaufgaben blockieren die Freischaltung nicht', () => {
+    const idx = LEVELS.findIndex((l) => l.id === 'add16');
+    const required = LEVELS.slice(0, idx).filter((l) => !l.optional).map((l) => l.id);
+    expect(isLevelUnlocked(idx, required)).toBe(true);
+    expect(isLevelUnlocked(idx, required.slice(0, -1))).toBe(false);
   });
 
   it('eine falsche Schaltung fällt durch', () => {
