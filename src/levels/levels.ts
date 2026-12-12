@@ -50,7 +50,7 @@ export const CHAPTERS: Chapter[] = [
   { id: 'gates', title: 'Logikgatter', subtitle: 'Aus NAND wird alles' },
   { id: 'binary', title: 'Binärzahlen', subtitle: 'Wie aus Bits Zahlen werden' },
   { id: 'arith', title: 'Arithmetik', subtitle: 'Der Computer lernt rechnen' },
-  { id: 'alu', title: 'Multiplexer und ALU', subtitle: 'Steuersignale und Rechenwerk', comingSoon: true },
+  { id: 'alu', title: 'Multiplexer und ALU', subtitle: 'Steuersignale und Rechenwerk' },
   { id: 'seq', title: 'Sequenzielle Logik', subtitle: 'Flip-Flops, Takt und Register', comingSoon: true },
   { id: 'mem', title: 'Speicher und Adressierung', subtitle: 'RAM selbst gebaut', comingSoon: true },
   { id: 'cpu', title: 'CPU und Steuerwerk', subtitle: 'Fetch – Decode – Execute', comingSoon: true },
@@ -611,6 +611,214 @@ export const LEVELS: Level[] = [
       b.wire(m, 0, add, 0);
       b.wire(one, 0, add, 2);
       b.wire(add, 0, 'out:neg', 0);
+    }),
+  },
+
+  // ---------------------------------------------------------------- Multiplexer und ALU
+  {
+    id: 'mux4',
+    chapter: 'alu',
+    title: 'Eine Weiche für 4 Bit',
+    story: [
+      'Ein Rechenwerk kann viele Dinge: addieren, subtrahieren, vergleichen. Aber nicht alles gleichzeitig. Es braucht eine Möglichkeit, sich für eines zu entscheiden. Dafür dient die Weiche aus dem Rätsel, der Multiplexer.',
+      'Sie schaltet bisher nur ein einzelnes Bit. Zahlen haben aber 4 Bit. Setze für jedes Bit eine eigene Weiche ein, alle mit demselben Steuersignal.',
+      'So entsteht ein Baustein, der sich zwischen zwei ganzen Zahlen entscheidet: Ist sel = 0, kommt a heraus, bei sel = 1 kommt b heraus.',
+    ],
+    goal: 'out soll a sein, wenn sel = 0, und b, wenn sel = 1.',
+    inputs: [...bits('sel'), bus('a', 4), bus('b', 4)],
+    outputs: [bus('out', 4)],
+    spec: { type: 'expr', outputs: { out: 'sel ? b : a' } },
+    palette: ['MUX', 'SPLIT:4:1', 'MERGE:4:1'],
+    produces: { id: 'MUX4', name: 'Multiplexer 4 Bit', symbol: 'MUX4', description: 'Wählt zwischen zwei 4-Bit-Zahlen: sel = 0 → a, sel = 1 → b.' },
+    hint: 'Teile a und b in je 4 Bits. Jede der vier Weichen bekommt sel an den Steuereingang (a), das Bit von b an Eingang b und das Bit von a an Eingang c. Die vier Ergebnisse bündelst du wieder.',
+    principle: 'Ein Steuersignal kann ein ganzes Bündel von Leitungen gleichzeitig umschalten. So „wählt“ ein Computer zwischen Rechenwegen.',
+    solution: buildSolution({ inputs: [...bits('sel'), bus('a', 4), bus('b', 4)], outputs: [bus('out', 4)] }, (b) => {
+      const sa = b.add('SPLIT:4:1', 150, 60);
+      const sb = b.add('SPLIT:4:1', 150, 330);
+      const mux = [0, 1, 2, 3].map((i) => b.add('MUX', 330, 30 + i * 100));
+      const m = b.add('MERGE:4:1', 520, 150);
+      b.wire('in:a', 0, sa, 0);
+      b.wire('in:b', 0, sb, 0);
+      mux.forEach((x, i) => {
+        b.wire('in:sel', 0, x, 0);
+        b.wire(sb, i, x, 1);
+        b.wire(sa, i, x, 2);
+        b.wire(x, 0, m, i);
+      });
+      b.wire(m, 0, 'out:out', 0);
+    }),
+  },
+  {
+    id: 'zero4',
+    chapter: 'alu',
+    title: 'Ist die Zahl null?',
+    story: [
+      'Ein Rechenwerk sagt nicht nur das Ergebnis, sondern auch etwas darüber: ist es null? Ist es negativ? Mit solchen Hinweisen entscheidet ein Programm später, wie es weitergeht, zum Beispiel „wiederhole, bis der Zähler null ist“.',
+      'Eine Zahl ist genau dann null, wenn kein einziges ihrer Bits 1 ist.',
+    ],
+    goal: 'z soll 1 sein, wenn a = 0, sonst 0.',
+    inputs: [bus('a', 4)],
+    outputs: bits('z'),
+    spec: { type: 'expr', outputs: { z: 'a == 0' } },
+    palette: ['NOT', 'OR', 'SPLIT:4:1'],
+    produces: { id: 'ZERO4', name: 'Null-Erkennung', symbol: '=0', description: 'Zeigt 1, wenn alle 4 Bits der Zahl 0 sind.' },
+    hint: 'Teile a in Bits. Mit OR findest du heraus, ob mindestens ein Bit 1 ist. Das Gegenteil davon bedeutet: alle sind 0.',
+    principle: 'Null erkennen heißt: „irgendein Bit ist 1“ (OR über alle Bits) und das Ergebnis umkehren.',
+    solution: buildSolution({ inputs: [bus('a', 4)], outputs: bits('z') }, (b) => {
+      const sp = b.add('SPLIT:4:1', 150, 200);
+      const o1 = b.add('OR', 310, 120);
+      const o2 = b.add('OR', 310, 290);
+      const o3 = b.add('OR', 450, 200);
+      const n = b.add('NOT', 580, 210);
+      b.wire('in:a', 0, sp, 0);
+      b.wire(sp, 0, o1, 0);
+      b.wire(sp, 1, o1, 1);
+      b.wire(sp, 2, o2, 0);
+      b.wire(sp, 3, o2, 1);
+      b.wire(o1, 0, o3, 0);
+      b.wire(o2, 0, o3, 1);
+      b.wire(o3, 0, n, 0);
+      b.wire(n, 0, 'out:z', 0);
+    }),
+  },
+  {
+    id: 'sub4',
+    chapter: 'alu',
+    title: 'Subtrahieren',
+    story: [
+      'Jetzt zahlt sich das Zweierkomplement aus. a − b ist dasselbe wie a + (−b). Du hast beides schon als fertige Bausteine: den Negierer und den Addierer.',
+      'Dein Computer braucht für das Subtrahieren keine neue Rechenschaltung, nur eine geschickte Verschaltung.',
+    ],
+    goal: 'd soll a − b sein (4 Bit, im Zweierkomplement).',
+    inputs: [bus('a', 4), bus('b', 4)],
+    outputs: [bus('d', 4)],
+    spec: { type: 'expr', outputs: { d: 'a - b' } },
+    palette: ['NEG4', 'ADD4'],
+    produces: { id: 'SUB4', name: 'Subtrahierer 4 Bit', symbol: '−4', description: 'Berechnet a − b mit 4 Bit.' },
+    hint: 'Bilde zuerst −b mit dem Negierer. Dann addierst du a und −b mit dem 4-Bit-Addierer. Der Übertragseingang bleibt offen.',
+    principle: 'Subtraktion ist Addition mit der Gegenzahl: a − b = a + (−b).',
+    solution: buildSolution({ inputs: [bus('a', 4), bus('b', 4)], outputs: [bus('d', 4)] }, (b) => {
+      const neg = b.add('NEG4', 250, 300);
+      const add = b.add('ADD4', 440, 160);
+      b.wire('in:b', 0, neg, 0);
+      b.wire('in:a', 0, add, 0);
+      b.wire(neg, 0, add, 1);
+      b.wire(add, 0, 'out:d', 0);
+    }),
+  },
+  {
+    id: 'addsub4',
+    chapter: 'alu',
+    title: 'Addieren oder Subtrahieren',
+    story: [
+      'Ein Rechenwerk bekommt ein Steuersignal und entscheidet damit, welche Rechnung es ausführt. Das ist der erste Schritt zur ALU („Arithmetic Logic Unit“, Rechenwerk).',
+      'Du hast zwei Rechenwege und eine Weiche. Das Steuersignal sub wählt: 0 bedeutet addieren, 1 bedeutet subtrahieren.',
+    ],
+    goal: 'r soll a + b sein, wenn sub = 0, und a − b, wenn sub = 1.',
+    inputs: [bus('a', 4), bus('b', 4), ...bits('sub')],
+    outputs: [bus('r', 4)],
+    spec: { type: 'expr', outputs: { r: 'sub ? a - b : a + b' } },
+    palette: ['ADD4', 'SUB4', 'MUX4'],
+    produces: { id: 'ADDSUB4', name: 'Addierer/Subtrahierer', symbol: '±4', description: 'Addiert oder subtrahiert, je nach Steuersignal sub.' },
+    hint: 'Rechne beides parallel: a + b im Addierer, a − b im Subtrahierer. Die Weiche (MUX4) wählt mit sub das richtige Ergebnis aus.',
+    principle: 'Computer rechnen oft alles aus und wählen dann das Ergebnis aus. Das ist einfacher, als die Schaltung umzubauen.',
+    solution: buildSolution({ inputs: [bus('a', 4), bus('b', 4), ...bits('sub')], outputs: [bus('r', 4)] }, (b) => {
+      const add = b.add('ADD4', 280, 80);
+      const sub = b.add('SUB4', 280, 280);
+      const mux = b.add('MUX4', 470, 190);
+      b.wire('in:a', 0, add, 0);
+      b.wire('in:b', 0, add, 1);
+      b.wire('in:a', 0, sub, 0);
+      b.wire('in:b', 0, sub, 1);
+      b.wire('in:sub', 0, mux, 0);
+      b.wire(add, 0, mux, 1);
+      b.wire(sub, 0, mux, 2);
+      b.wire(mux, 0, 'out:r', 0);
+    }),
+  },
+  {
+    id: 'logic4',
+    chapter: 'alu',
+    title: 'Bitweise UND und ODER',
+    story: [
+      'Ein Rechenwerk kann mehr als rechnen. Es verknüpft auch Bits: „bitweise“ heißt, dass Bit 0 mit Bit 0 verknüpft wird, Bit 1 mit Bit 1 und so weiter. Aus 1100 UND 1010 wird 1000.',
+      'Damit kann ein Programm später einzelne Bits einer Zahl herausgreifen oder setzen, zum Beispiel für Schalter und Bildpunkte.',
+      'Auch hier wählt ein Steuersignal: sel = 0 bedeutet UND, sel = 1 bedeutet ODER.',
+    ],
+    goal: 'r soll a UND b sein, wenn sel = 0, und a ODER b, wenn sel = 1 (bitweise).',
+    inputs: [bus('a', 4), bus('b', 4), ...bits('sel')],
+    outputs: [bus('r', 4)],
+    spec: { type: 'expr', outputs: { r: 'sel ? (a | b) : (a & b)' } },
+    palette: ['AND', 'OR', 'MUX4', 'SPLIT:4:1', 'MERGE:4:1'],
+    produces: { id: 'LOGIC4', name: 'Bitweise Logik', symbol: '&|', description: 'Verknüpft zwei 4-Bit-Zahlen bitweise mit UND (sel = 0) oder ODER (sel = 1).' },
+    hint: 'Teile a und b in Bits. Vier AND und vier OR verknüpfen jedes Bitpaar. Bündle die Ergebnisse zu zwei Zahlen und lass die Weiche mit sel eine davon wählen.',
+    principle: 'Bitweise Operationen wirken auf jede Stelle einzeln, ohne Übertrag. Das unterscheidet sie von der Addition.',
+    solution: buildSolution({ inputs: [bus('a', 4), bus('b', 4), ...bits('sel')], outputs: [bus('r', 4)] }, (b) => {
+      const sa = b.add('SPLIT:4:1', 130, 100);
+      const sb = b.add('SPLIT:4:1', 130, 330);
+      const ands = [0, 1, 2, 3].map((i) => b.add('AND', 290, 10 + i * 60));
+      const ors = [0, 1, 2, 3].map((i) => b.add('OR', 290, 270 + i * 60));
+      const ma = b.add('MERGE:4:1', 440, 80);
+      const mo = b.add('MERGE:4:1', 440, 330);
+      const mux = b.add('MUX4', 590, 200);
+      b.wire('in:a', 0, sa, 0);
+      b.wire('in:b', 0, sb, 0);
+      for (let i = 0; i < 4; i++) {
+        b.wire(sa, i, ands[i], 0);
+        b.wire(sb, i, ands[i], 1);
+        b.wire(sa, i, ors[i], 0);
+        b.wire(sb, i, ors[i], 1);
+        b.wire(ands[i], 0, ma, i);
+        b.wire(ors[i], 0, mo, i);
+      }
+      b.wire('in:sel', 0, mux, 0);
+      b.wire(ma, 0, mux, 1);
+      b.wire(mo, 0, mux, 2);
+      b.wire(mux, 0, 'out:r', 0);
+    }),
+  },
+  {
+    id: 'alu4',
+    chapter: 'alu',
+    title: 'Die ALU',
+    story: [
+      'Jetzt setzt du alles zusammen: die ALU, das Rechenwerk der CPU. Sie bekommt zwei Zahlen x und y und einen Befehlscode op, der bestimmt, was sie tut:',
+      '0 = x + y, 1 = x − y, 2 = x UND y, 3 = x ODER y. Zusätzlich meldet sie mit zr, ob das Ergebnis null ist.',
+      'Der Befehlscode ist eine 2-Bit-Zahl. Mit einem Teiler zerlegst du ihn in zwei Steuerbits: Bit 0 wählt innerhalb einer Gruppe (addieren/subtrahieren bzw. UND/ODER), Bit 1 wählt die Gruppe.',
+    ],
+    goal: 'out soll das Ergebnis der Operation op sein (0: +, 1: −, 2: UND, 3: ODER), zr = 1, wenn out = 0.',
+    inputs: [bus('x', 4), bus('y', 4), bus('op', 2)],
+    outputs: [bus('out', 4), ...bits('zr')],
+    spec: {
+      type: 'expr',
+      outputs: {
+        out: '(op == 0 ? (x + y) & 15 : (op == 1 ? (x - y) & 15 : (op == 2 ? (x & y) : (x | y))))',
+        zr: '(op == 0 ? (x + y) & 15 : (op == 1 ? (x - y) & 15 : (op == 2 ? (x & y) : (x | y)))) == 0',
+      },
+    },
+    palette: ['ADDSUB4', 'LOGIC4', 'MUX4', 'ZERO4', 'SPLIT:2:1'],
+    produces: { id: 'ALU4', name: 'ALU 4 Bit', symbol: 'ALU', description: 'Rechenwerk: op wählt +, −, UND, ODER. zr meldet, ob das Ergebnis null ist.' },
+    hint: 'Teile op in op0 und op1. op0 geht als sub an den Addierer/Subtrahierer und als sel an die Bitweise Logik. Die Weiche mit op1 wählt zwischen beiden Ergebnissen. Die Null-Erkennung schaut auf das Ergebnis dieser Weiche.',
+    principle: 'Eine ALU rechnet nicht mit einem Befehl alles, sondern wählt mit Steuerbits aus mehreren fertigen Rechenwegen. Ein Befehlscode ist ein Bündel solcher Steuerbits.',
+    solution: buildSolution({ inputs: [bus('x', 4), bus('y', 4), bus('op', 2)], outputs: [bus('out', 4), ...bits('zr')] }, (b) => {
+      const sp = b.add('SPLIT:2:1', 130, 380);
+      const ar = b.add('ADDSUB4', 300, 60);
+      const lg = b.add('LOGIC4', 300, 240);
+      const mux = b.add('MUX4', 480, 160);
+      const z = b.add('ZERO4', 620, 330);
+      b.wire('in:op', 0, sp, 0);
+      b.wire('in:x', 0, ar, 0);
+      b.wire('in:y', 0, ar, 1);
+      b.wire(sp, 0, ar, 2);
+      b.wire('in:x', 0, lg, 0);
+      b.wire('in:y', 0, lg, 1);
+      b.wire(sp, 0, lg, 2);
+      b.wire(sp, 1, mux, 0);
+      b.wire(ar, 0, mux, 1);
+      b.wire(lg, 0, mux, 2);
+      b.wire(mux, 0, 'out:out', 0);
+      b.wire(mux, 0, z, 0);
+      b.wire(z, 0, 'out:zr', 0);
     }),
   },
 ];
