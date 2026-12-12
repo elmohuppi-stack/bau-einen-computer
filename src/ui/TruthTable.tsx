@@ -1,0 +1,67 @@
+interface Row {
+  inputs: number[];
+  expected?: number[];
+  actual: number[];
+  ok?: boolean;
+}
+
+interface Props {
+  inputs: string[];
+  outputs: string[];
+  rows: Row[];
+  current: number[];
+  onPick: (inputs: number[]) => void;
+  showActual: boolean;
+}
+
+export function TruthTable({ inputs, outputs, rows, current, onPick }: Props) {
+  const hasExpected = rows.some((r) => r.expected);
+  if (inputs.length === 0 && outputs.length === 0) {
+    return <p className="muted small">Füge Schalter und Lampen hinzu, um eine Wahrheitstabelle zu erhalten.</p>;
+  }
+  return (
+    <div className="truth-scroll">
+      <table className="truth">
+        <thead>
+          <tr>
+            <th colSpan={inputs.length} className="grp">Eingänge</th>
+            {hasExpected && <th colSpan={outputs.length} className="grp">Soll</th>}
+            <th colSpan={outputs.length} className="grp">{hasExpected ? 'Ist' : 'Ausgänge'}</th>
+            {hasExpected && <th />}
+          </tr>
+          <tr>
+            {inputs.map((l) => <th key={`i${l}`}>{l}</th>)}
+            {hasExpected && outputs.map((l) => <th key={`e${l}`}>{l}</th>)}
+            {outputs.map((l) => <th key={`a${l}`}>{l}</th>)}
+            {hasExpected && <th />}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, ri) => {
+            const isCurrent = r.inputs.every((v, i) => v === current[i]);
+            return (
+              <tr
+                key={ri}
+                className={`${isCurrent ? 'current' : ''} ${r.ok === false ? 'bad' : ''}`}
+                onClick={() => onPick(r.inputs)}
+                title="Klicken, um die Schalter so einzustellen"
+              >
+                {r.inputs.map((v, i) => <td key={`i${i}`} className={`bit b${v}`}>{v}</td>)}
+                {r.expected?.map((v, i) => <td key={`e${i}`} className={`bit b${v} sep${i === 0 ? ' first' : ''}`}>{v}</td>)}
+                {r.actual.map((v, i) => (
+                  <td
+                    key={`a${i}`}
+                    className={`bit b${v} ${i === 0 ? 'first' : ''} ${r.expected && r.expected[i] !== v ? 'wrong' : ''}`}
+                  >
+                    {v}
+                  </td>
+                ))}
+                {hasExpected && <td className="status">{r.ok ? '✓' : '✗'}</td>}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}

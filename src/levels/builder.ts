@@ -1,0 +1,66 @@
+import type { Circuit } from '../engine/types';
+
+export interface LevelIo {
+  inputs: string[];
+  outputs: string[];
+}
+
+export const inId = (label: string) => `in_${label}`;
+export const outId = (label: string) => `out_${label}`;
+
+/** Startschaltung einer Aufgabe: fest platzierte, beschriftete Ein- und Ausgänge. */
+export function startCircuit(io: LevelIo): Circuit {
+  const gap = io.inputs.length > 5 || io.outputs.length > 5 ? 64 : 90;
+  const top = (n: number) => 260 - ((n - 1) * gap) / 2;
+  return {
+    nodes: [
+      ...io.inputs.map((l, i) => ({
+        id: inId(l),
+        kind: 'INPUT' as const,
+        label: l,
+        x: 40,
+        y: Math.max(20, top(io.inputs.length)) + i * gap,
+        fixed: true,
+      })),
+      ...io.outputs.map((l, i) => ({
+        id: outId(l),
+        kind: 'OUTPUT' as const,
+        label: l,
+        x: 680,
+        y: Math.max(20, top(io.outputs.length)) + i * gap,
+        fixed: true,
+      })),
+    ],
+    wires: [],
+  };
+}
+
+export interface SolutionBuilder {
+  /** Fügt einen Baustein hinzu und gibt seine ID zurück. */
+  add(type: string, x: number, y: number): string;
+  /** Leitung von Ausgang (from, fromPin) zu Eingang (to, toPin). Ein-/Ausgänge per Beschriftung: "in:A", "out:S". */
+  wire(from: string, fromPin: number, to: string, toPin: number): void;
+}
+
+const resolve = (ref: string) =>
+  ref.startsWith('in:') ? inId(ref.slice(3)) : ref.startsWith('out:') ? outId(ref.slice(4)) : ref;
+
+export function buildSolution(io: LevelIo, build: (b: SolutionBuilder) => void): Circuit {
+  const c = startCircuit(io);
+  let n = 0;
+  build({
+    add(type, x, y) {
+      const id = `s${++n}`;
+      c.nodes.push({ id, kind: 'COMP', type, x, y });
+      return id;
+    },
+    wire(from, fromPin, to, toPin) {
+      c.wires.push({
+        id: `w${c.wires.length + 1}`,
+        from: { node: resolve(from), pin: fromPin },
+        to: { node: resolve(to), pin: toPin },
+      });
+    },
+  });
+  return c;
+}
