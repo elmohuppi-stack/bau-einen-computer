@@ -36,7 +36,9 @@ export function diagnose(report: TestReport, level: Level): string[] {
     const first = rows[0].actual[o];
 
     if (rows.every((r) => r.actual[o] === first)) {
-      out.push(`Der Ausgang ${port.name} zeigt immer ${first}, egal was du an den Schaltern einstellst. Er ist wohl nicht richtig angeschlossen.`);
+      out.push(
+        `Der Ausgang ${port.name} zeigt immer ${first}, egal was du an den Schaltern einstellst. Er ist wohl nicht richtig angeschlossen.`,
+      );
       return;
     }
 
@@ -44,13 +46,19 @@ export function diagnose(report: TestReport, level: Level): string[] {
       // Hängt der Ausgang überhaupt von einem Eingang ab, den er brauchen würde?
       level.inputs.forEach((inp, i) => {
         const dependsExpected = rows.some((r) =>
-          rows.some((q) => q !== r && q.inputs.every((v, k) => k === i || v === r.inputs[k]) && q.expected[o] !== r.expected[o]),
+          rows.some(
+            (q) => q !== r && q.inputs.every((v, k) => k === i || v === r.inputs[k]) && q.expected[o] !== r.expected[o],
+          ),
         );
         const dependsActual = rows.some((r) =>
-          rows.some((q) => q !== r && q.inputs.every((v, k) => k === i || v === r.inputs[k]) && q.actual[o] !== r.actual[o]),
+          rows.some(
+            (q) => q !== r && q.inputs.every((v, k) => k === i || v === r.inputs[k]) && q.actual[o] !== r.actual[o],
+          ),
         );
         if (dependsExpected && !dependsActual) {
-          out.push(`Der Ausgang ${port.name} reagiert gar nicht auf ${inp.name}. Ist ${inp.name} richtig angeschlossen?`);
+          out.push(
+            `Der Ausgang ${port.name} reagiert gar nicht auf ${inp.name}. Ist ${inp.name} richtig angeschlossen?`,
+          );
         }
       });
 

@@ -20,9 +20,7 @@ export interface SeqStep {
  *    Eingangskombinationen (bei mehr als 10 Eingangsbits Randfälle und Stichproben).
  *  - seq: Testablauf über mehrere Schritte und Taktimpulse (für Schaltungen mit Gedächtnis).
  */
-export type Spec =
-  | { type: 'expr'; outputs: Record<string, string> }
-  | { type: 'seq'; steps: SeqStep[] };
+export type Spec = { type: 'expr'; outputs: Record<string, string> } | { type: 'seq'; steps: SeqStep[] };
 
 export interface TestRow {
   /** Werte aller Eingänge (je Anschluss ein Wert). */
@@ -50,7 +48,7 @@ export function inputVectors(ports: Port[]): { vectors: number[][]; exhaustive: 
   if (total <= 10) {
     const vectors: number[][] = [];
     for (let v = 0; v < 1 << total; v++) {
-      const vec = new Array<number>(ports.length);
+      const vec = Array.from({ length: ports.length }, () => 0);
       let rest = v;
       for (let i = ports.length - 1; i >= 0; i--) {
         vec[i] = rest & maskOf(ports[i].width);
@@ -112,6 +110,20 @@ function check(c: Compiled, inPorts: Port[], outPorts: Port[]) {
   return { ins, outs, problems };
 }
 
+export function errorMessage(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+function invalidReport(kind: 'comb' | 'seq', message: string): TestReport {
+  return {
+    kind,
+    rows: [],
+    passed: false,
+    problems: [`Die Aufgabe ist fehlerhaft: ${message}`],
+    exhaustive: false,
+  };
+}
+
 /** Prüft eine Schaltung gegen die Vorgabe einer Aufgabe. Ein- und Ausgänge werden über ihre Beschriftung zugeordnet. */
 export function runSpec(c: Compiled, inPorts: Port[], outPorts: Port[], spec: Spec): TestReport {
   const { ins, outs, problems } = check(c, inPorts, outPorts);
@@ -126,34 +138,52 @@ export function runSpec(c: Compiled, inPorts: Port[], outPorts: Port[], spec: Sp
   const read = () => outs.map((o) => (o ? sim.values[o.net] : 0));
 
   if (spec.type === 'expr') {
-    const exprs = outPorts.map((p) => {
-      const src = spec.outputs[p.name];
-      if (src === undefined) throw new Error(`Aufgabe: Ausdruck für „${p.name}“ fehlt`);
-      return compileExpr(src);
-    });
+    let exprs: ReturnType<typeof compileExpr>[];
+    try {
+      exprs = outPorts.map((p) => {
+        const src = spec.outputs[p.name];
+        if (src === undefined) throw new Error(`Aufgabe: Ausdruck für „${p.name}“ fehlt`);
+        return compileExpr(src);
+      });
+    } catch (e) {
+      return invalidReport('comb', errorMessage(e));
+    }
     const { vectors, exhaustive } = inputVectors(inPorts);
     let unstable = false;
-    const rows: TestRow[] = vectors.map((vec) => {
-      const env: Record<string, number> = {};
-      inPorts.forEach((p, i) => (env[p.name] = vec[i]));
-      const expected = outPorts.map((p, i) => exprs[i](env) & maskOf(p.width));
-      const stable = apply(vec);
-      if (!stable) unstable = true;
-      const actual = read();
-      return { inputs: vec, expected, actual, ok: ready && stable && expected.every((e, i) => e === actual[i]) };
-    });
+    const rows: TestRow[] = [];
+    try {
+      for (const vec of vectors) {
+        const env: Record<string, number> = {};
+        inPorts.forEach((p, i) => (env[p.name] = vec[i]));
+        const expected = outPorts.map((p, i) => exprs[i](env) & maskOf(p.width));
+        const stable = apply(vec);
+        if (!stable) unstable = true;
+        const actual = read();
+        rows.push({ inputs: vec, expected, actual, ok: ready && stable && expected.every((e, i) => e === actual[i]) });
+      }
+    } catch (e) {
+      return invalidReport('comb', errorMessage(e));
+    }
     if (unstable) problems.push('Die Schaltung kommt nicht zur Ruhe (ein Signal schwingt).');
     return { kind: 'comb', rows, passed: ready && rows.every((r) => r.ok), problems, exhaustive };
   }
 
   // Testablauf
+  if (!Array.isArray(spec.steps)) return invalidReport('seq', 'Der Testablauf fehlt.');
+  const steps: SeqStep[] = spec.steps;
+  for (const step of steps) {
+    if (!step || typeof step !== 'object')
+      return invalidReport('seq', 'Der Testablauf enthält einen ungültigen Schritt.');
+  }
   const current: Record<string, number> = Object.fromEntries(inPorts.map((p) => [p.name, 0]));
   const vec = () => inPorts.map((p) => current[p.name]);
   let unstableSeq = !apply(vec());
-  const rows: TestRow[] = spec.steps.map((step) => {
-    for (const [k, v] of Object.entries(step.set ?? {})) {
+  const rows: TestRow[] = steps.map((step) => {
+    const setValues: Record<string, unknown> =
+      step.set && typeof step.set === 'object' && !Array.isArray(step.set) ? step.set : {};
+    for (const [k, v] of Object.entries(setValues)) {
       const port = inPorts.find((p) => p.name === k);
-      if (port) current[k] = v & maskOf(port.width);
+      if (port && typeof v === 'number') current[k] = v & maskOf(port.width);
     }
     let stable = apply(vec());
     if (step.clock) {
@@ -167,7 +197,12 @@ export function runSpec(c: Compiled, inPorts: Port[], outPorts: Port[], spec: Sp
       }
     }
     const actual = read();
-    const expected = outPorts.map((p) => (step.expect && p.name in step.expect ? step.expect[p.name] & maskOf(p.width) : null));
+    const expectation: Record<string, unknown> =
+      step.expect && typeof step.expect === 'object' && !Array.isArray(step.expect) ? step.expect : {};
+    const expected = outPorts.map((p) => {
+      const raw = expectation[p.name];
+      return typeof raw === 'number' ? raw & maskOf(p.width) : null;
+    });
     if (!stable) unstableSeq = true;
     const ok = ready && stable && expected.every((e, i) => e === null || e === actual[i]);
     return { inputs: vec(), expected, actual, ok, note: step.note, clock: step.clock };

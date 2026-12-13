@@ -107,7 +107,8 @@ const JOIN: Primitive = {
     symbol: 'Zus.',
     primitive: true,
     labelPins: true,
-    description: 'Zwei Leitungen laufen zusammen: Strom kommt an, wenn er auf mindestens einer der beiden Leitungen ankommt.',
+    description:
+      'Zwei Leitungen laufen zusammen: Strom kommt an, wenn er auf mindestens einer der beiden Leitungen ankommt.',
     inputs: [one('a'), one('b')],
     outputs: [one('out')],
   },
@@ -180,7 +181,15 @@ function merger(width: number, chunk: number): Primitive {
   };
 }
 
-const SPLITS: [number, number][] = [[2, 1], [4, 1], [8, 1], [16, 1], [8, 4], [16, 4], [16, 8]];
+const SPLITS: [number, number][] = [
+  [2, 1],
+  [4, 1],
+  [8, 1],
+  [16, 1],
+  [8, 4],
+  [16, 4],
+  [16, 8],
+];
 
 export const PRIMITIVES: Record<string, Primitive> = {
   VCC,
@@ -194,7 +203,10 @@ export const PRIMITIVES: Record<string, Primitive> = {
     SPLITS.flatMap(([w, c]) => {
       const s = splitter(w, c);
       const m = merger(w, c);
-      return [[s.def.id, s], [m.def.id, m]];
+      return [
+        [s.def.id, s],
+        [m.def.id, m],
+      ];
     }),
   ),
 };

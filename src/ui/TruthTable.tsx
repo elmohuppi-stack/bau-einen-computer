@@ -29,13 +29,25 @@ export function TruthTable({ inputs, outputs, rows, current, onPick, showActual,
       <table className="truth">
         <thead>
           <tr>
-            <th colSpan={inputs.length} className="grp">Eingänge</th>
-            {hasExpected && <th colSpan={outputs.length} className="grp">Soll</th>}
-            {hasActual && <th colSpan={outputs.length} className="grp">{hasExpected ? 'Ist' : 'Ausgänge'}</th>}
+            <th colSpan={inputs.length} className="grp">
+              Eingänge
+            </th>
+            {hasExpected && (
+              <th colSpan={outputs.length} className="grp">
+                Soll
+              </th>
+            )}
+            {hasActual && (
+              <th colSpan={outputs.length} className="grp">
+                {hasExpected ? 'Ist' : 'Ausgänge'}
+              </th>
+            )}
             {hasStatus && <th />}
           </tr>
           <tr>
-            {inputs.map((l) => <th key={`i${l}`}>{l}</th>)}
+            {inputs.map((l) => (
+              <th key={`i${l}`}>{l}</th>
+            ))}
             {hasExpected && outputs.map((l) => <th key={`e${l}`}>{l}</th>)}
             {hasActual && outputs.map((l) => <th key={`a${l}`}>{l}</th>)}
             {hasStatus && <th />}
@@ -51,18 +63,26 @@ export function TruthTable({ inputs, outputs, rows, current, onPick, showActual,
                 onClick={() => onPick(r.inputs)}
                 title="Klicken, um die Schalter so einzustellen"
               >
-                {r.inputs.map((v, i) => <td key={`i${i}`} className={`bit b${v === 0 ? 0 : 1}`}>{v}</td>)}
-                {hasExpected && r.expected?.map((v, i) => (
-                  <td key={`e${i}`} className={`bit b${v === 0 ? 0 : 1} sep${i === 0 ? ' first' : ''}`}>{v === null ? '–' : v}</td>
-                ))}
-                {hasActual && r.actual.map((v, i) => (
-                  <td
-                    key={`a${i}`}
-                    className={`bit b${v === 0 ? 0 : 1} ${i === 0 ? 'first' : ''} ${showActual && r.expected && r.expected[i] !== null && r.expected[i] !== v ? 'wrong' : ''}`}
-                  >
+                {r.inputs.map((v, i) => (
+                  <td key={`i${i}`} className={`bit b${v === 0 ? 0 : 1}`}>
                     {v}
                   </td>
                 ))}
+                {hasExpected &&
+                  r.expected?.map((v, i) => (
+                    <td key={`e${i}`} className={`bit b${v === 0 ? 0 : 1} sep${i === 0 ? ' first' : ''}`}>
+                      {v === null ? '–' : v}
+                    </td>
+                  ))}
+                {hasActual &&
+                  r.actual.map((v, i) => (
+                    <td
+                      key={`a${i}`}
+                      className={`bit b${v === 0 ? 0 : 1} ${i === 0 ? 'first' : ''} ${showActual && r.expected && r.expected[i] !== null && r.expected[i] !== v ? 'wrong' : ''}`}
+                    >
+                      {v}
+                    </td>
+                  ))}
                 {hasStatus && <td className="status">{r.ok ? '✓' : '✗'}</td>}
               </tr>
             );

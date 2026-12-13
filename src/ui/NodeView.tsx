@@ -14,12 +14,26 @@ interface Props {
   ghost?: boolean;
   onNodeDown?: (e: React.PointerEvent, n: CNode) => void;
   onPinDown?: (e: React.PointerEvent, n: CNode, dir: 'i' | 'o', pin: number) => void;
+  /** Bus-Schalter: −/+ direkt am Knoten bedienen. */
+  onStepInput?: (id: string, delta: number) => void;
 }
 
 const cls = (v: number | undefined) => (v === undefined ? 'unknown' : v === 0 ? 'off' : 'on');
 
 /** Darstellung eines Knotens – identisch auf dem Brett und in der Zieh-Vorschau. */
-export function NodeView({ node: n, lib, val, signalView, selected, highlight, readonly, ghost, onNodeDown, onPinDown }: Props) {
+export function NodeView({
+  node: n,
+  lib,
+  val,
+  signalView,
+  selected,
+  highlight,
+  readonly,
+  ghost,
+  onNodeDown,
+  onPinDown,
+  onStepInput,
+}: Props) {
   const { w, h } = nodeSize(n, lib);
   const { ins, outs } = pinCounts(n, lib);
   const def = n.kind === 'COMP' ? lib[n.type ?? ''] : undefined;
@@ -77,21 +91,69 @@ export function NodeView({ node: n, lib, val, signalView, selected, highlight, r
               {readonly
                 ? n.label
                 : width > 1
-                  ? 'Links klicken: −1, rechts klicken: +1, Doppelklick: Wert eingeben'
+                  ? '−/+ klicken, Doppelklick: Wert eingeben'
                   : 'Klicken zum Umschalten, ziehen zum Verschieben'}
             </title>
           )}
         </rect>
-        <text x={n.x + 12} y={n.y + h / 2 + 5} className="node-label">{n.label}</text>
+        <text x={n.x + 12} y={n.y + h / 2 + 5} className="node-label">
+          {n.label}
+        </text>
         {width > 1 ? (
           <>
-            <text x={n.x + w - 52} y={n.y + h / 2 + 6} className="bus-minus" textAnchor="middle" pointerEvents="none">−</text>
-            <text x={n.x + w - 30} y={n.y + h / 2 + 5} className={`bus-value ${cls(v)}`} textAnchor="middle" pointerEvents="none">{v ?? 0}</text>
-            <text x={n.x + w - 10} y={n.y + h / 2 + 6} className="bus-minus" textAnchor="middle" pointerEvents="none">+</text>
+            <text x={n.x + w - 52} y={n.y + h / 2 + 6} className="bus-minus" textAnchor="middle" pointerEvents="none">
+              −
+            </text>
+            <text
+              x={n.x + w - 30}
+              y={n.y + h / 2 + 5}
+              className={`bus-value ${cls(v)}`}
+              textAnchor="middle"
+              pointerEvents="none"
+            >
+              {v ?? 0}
+            </text>
+            <text x={n.x + w - 10} y={n.y + h / 2 + 6} className="bus-minus" textAnchor="middle" pointerEvents="none">
+              +
+            </text>
+            {!readonly && (
+              <>
+                <rect
+                  x={n.x + w - 64}
+                  y={n.y + 6}
+                  width={24}
+                  height={h - 12}
+                  className="bus-step"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    onStepInput?.(n.id, -1);
+                  }}
+                />
+                <rect
+                  x={n.x + w - 22}
+                  y={n.y + 6}
+                  width={22}
+                  height={h - 12}
+                  className="bus-step"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    onStepInput?.(n.id, 1);
+                  }}
+                />
+              </>
+            )}
           </>
         ) : (
           <>
-            <rect x={n.x + 42} y={n.y + 12} width={30} height={16} rx={8} className={`switch ${cls(v)}`} pointerEvents="none" />
+            <rect
+              x={n.x + 42}
+              y={n.y + 12}
+              width={30}
+              height={16}
+              rx={8}
+              className={`switch ${cls(v)}`}
+              pointerEvents="none"
+            />
             <circle cx={n.x + (v === 1 ? 64 : 50)} cy={n.y + 20} r={6} className="switch-knob" pointerEvents="none" />
           </>
         )}
@@ -106,8 +168,18 @@ export function NodeView({ node: n, lib, val, signalView, selected, highlight, r
         <rect x={n.x} y={n.y} width={w} height={h} rx={8} className="node-body" onPointerDown={down} />
         {width > 1 ? (
           <>
-            <text x={n.x + 12} y={n.y + h / 2 + 5} className="node-label" pointerEvents="none">{n.label}</text>
-            <text x={n.x + w - 14} y={n.y + h / 2 + 5} className={`bus-value ${cls(v)}`} textAnchor="end" pointerEvents="none">{v ?? 0}</text>
+            <text x={n.x + 12} y={n.y + h / 2 + 5} className="node-label" pointerEvents="none">
+              {n.label}
+            </text>
+            <text
+              x={n.x + w - 14}
+              y={n.y + h / 2 + 5}
+              className={`bus-value ${cls(v)}`}
+              textAnchor="end"
+              pointerEvents="none"
+            >
+              {v ?? 0}
+            </text>
           </>
         ) : (
           <>
@@ -119,7 +191,9 @@ export function NodeView({ node: n, lib, val, signalView, selected, highlight, r
               filter={v === 1 ? 'url(#glow)' : undefined}
               pointerEvents="none"
             />
-            <text x={n.x + 40} y={n.y + h / 2 + 5} className="node-label" pointerEvents="none">{n.label}</text>
+            <text x={n.x + 40} y={n.y + h / 2 + 5} className="node-label" pointerEvents="none">
+              {n.label}
+            </text>
           </>
         )}
         {pins}
@@ -139,7 +213,7 @@ export function NodeView({ node: n, lib, val, signalView, selected, highlight, r
       </g>
     );
   }
-  const title = !def ? '?' : def.name.length <= 5 ? def.name : def.symbol ?? def.name;
+  const title = !def ? '?' : def.name.length <= 5 ? def.name : (def.symbol ?? def.name);
   return (
     <g className={`${common} ${def ? '' : 'missing'} ${def?.primitive ? 'primitive' : ''}`}>
       <rect x={n.x} y={n.y} width={w} height={h} rx={6} className="node-body" onPointerDown={down}>
@@ -153,13 +227,24 @@ export function NodeView({ node: n, lib, val, signalView, selected, highlight, r
           {def.inputs.map((p, i) => {
             const pp = pinPos(n, lib, 'i', i);
             return (
-              <text key={`li${i}`} x={pp.x + 9} y={pp.y + 3.5} className="pin-label" pointerEvents="none">{p.name}</text>
+              <text key={`li${i}`} x={pp.x + 9} y={pp.y + 3.5} className="pin-label" pointerEvents="none">
+                {p.name}
+              </text>
             );
           })}
           {def.outputs.map((p, i) => {
             const pp = pinPos(n, lib, 'o', i);
             return (
-              <text key={`lo${i}`} x={pp.x - 9} y={pp.y + 3.5} textAnchor="end" className="pin-label" pointerEvents="none">{p.name}</text>
+              <text
+                key={`lo${i}`}
+                x={pp.x - 9}
+                y={pp.y + 3.5}
+                textAnchor="end"
+                className="pin-label"
+                pointerEvents="none"
+              >
+                {p.name}
+              </text>
             );
           })}
         </>

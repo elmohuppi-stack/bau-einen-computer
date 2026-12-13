@@ -29,6 +29,8 @@ export interface Level {
   maxNand?: number;
   /** Die Soll-Spalten der Wahrheitstabelle verstecken (Rätselaufgaben). */
   hideExpected?: boolean;
+  /** Bausteine, die in dieser Aufgabe nicht verwendet werden dürfen (z. B. MYSTERY im Rätsel). */
+  forbid?: string[];
   /** Hilfestufe 2: Hinweis auf die richtige Verbindung. */
   hint: string;
   /** Hilfestufe 3: das zugrunde liegende Prinzip. */
@@ -103,7 +105,8 @@ export const LEVELS: Level[] = [
     spec: { type: 'expr', outputs: { L: 'A' } },
     palette: [],
     hint: 'Ziehe mit gedrückter Maustaste vom Punkt rechts am Schalter A zum Punkt links an der Lampe L.',
-    principle: 'Eine Leitung überträgt ein Signal unverändert: Liegt am Anfang eine 1 an, liegt auch am Ende eine 1 an.',
+    principle:
+      'Eine Leitung überträgt ein Signal unverändert: Liegt am Anfang eine 1 an, liegt auch am Ende eine 1 an.',
     solution: buildSolution({ inputs: bits('A'), outputs: bits('L') }, (b) => b.wire('in:A', 0, 'out:L', 0)),
   },
   {
@@ -199,7 +202,7 @@ export const LEVELS: Level[] = [
     palette: ['VCC', 'RELAY', 'RELAY_NC', 'JOIN'],
     unlocks: {
       name: 'NAND',
-      text: 'Ab jetzt steht dir das NAND als fertiger Baustein zur Verfügung. Doppelklicke später darauf, um deine Relais-Schaltung darin wiederzufinden.',
+      text: 'Ab jetzt steht dir das NAND als fertiger Baustein zur Verfügung. Doppelklicke später darauf, um sein Relais-Innenleben zu sehen.',
     },
     hint: 'Zwei Öffner parallel: Der Strom kommt an, sobald a aus ist ODER b aus ist. Beide Öffner bekommen Strom von der Quelle.',
     principle: 'NAND = NICHT(a UND b) = (NICHT a) ODER (NICHT b). Zwei parallele Öffner bauen genau das.',
@@ -339,7 +342,8 @@ export const LEVELS: Level[] = [
     maxNand: 4,
     palette: ['NAND'],
     hint: 'Beginne mit x = NAND(a, b). Dieses x geht noch zweimal weiter: in NAND(a, x) und in NAND(b, x). Ein letztes NAND führt diese beiden zusammen.',
-    principle: 'Optimieren heißt, Teilergebnisse wiederzuverwenden. Das Zwischenergebnis NAND(a, b) steckt in beiden Hälften des XOR.',
+    principle:
+      'Optimieren heißt, Teilergebnisse wiederzuverwenden. Das Zwischenergebnis NAND(a, b) steckt in beiden Hälften des XOR.',
     solution: buildSolution(io2, (b) => {
       const x = b.add('NAND', 220, 230);
       const p = b.add('NAND', 380, 140);
@@ -371,8 +375,14 @@ export const LEVELS: Level[] = [
     outputs: bits('out'),
     spec: { type: 'expr', outputs: { out: 'a ? b : c' } },
     hideExpected: true,
+    forbid: ['MYSTERY'],
     palette: ['MYSTERY', 'NAND', 'NOT', 'AND', 'OR', 'XOR'],
-    produces: { id: 'MUX', name: 'Multiplexer', symbol: 'MUX', description: 'Wählt aus: Ist a = 1, kommt b heraus, sonst c.' },
+    produces: {
+      id: 'MUX',
+      name: 'Multiplexer',
+      symbol: 'MUX',
+      description: 'Wählt aus: Ist a = 1, kommt b heraus, sonst c.',
+    },
     hint: 'Schau, was passiert, wenn a = 0 ist, und was, wenn a = 1 ist. Welcher der beiden anderen Eingänge kommt jeweils heraus?',
     principle:
       'Ein Multiplexer (MUX) ist eine Weiche: Ein Steuersignal (hier a) wählt, welcher von zwei Eingängen durchgelassen wird. out = (a UND b) ODER (NICHT a UND c).',
@@ -458,8 +468,7 @@ export const LEVELS: Level[] = [
     palette: ['NAND', 'NOT', 'AND', 'OR', 'XOR'],
     produces: { id: 'HA', name: 'Halbaddierer', symbol: 'HA', description: 'Addiert zwei Bits zu Summe und Übertrag.' },
     hint: 'sum ist genau die Wahrheitstabelle von XOR, carry die von AND. Beide Gatter bekommen a und b.',
-    principle:
-      'Die Summe zweier Bits ist 1, wenn genau eines 1 ist (XOR). Ein Übertrag entsteht nur bei 1+1 (AND).',
+    principle: 'Die Summe zweier Bits ist 1, wenn genau eines 1 ist (XOR). Ein Übertrag entsteht nur bei 1+1 (AND).',
     solution: buildSolution({ inputs: bits('a', 'b'), outputs: bits('sum', 'carry') }, (b) => {
       const x = b.add('XOR', 360, 170);
       const a = b.add('AND', 360, 310);
@@ -515,7 +524,12 @@ export const LEVELS: Level[] = [
     ...ADD4_IO,
     spec: { type: 'expr', outputs: { s: 'a + b + cin', cout: '(a + b + cin) >> 4' } },
     palette: ['NAND', 'NOT', 'AND', 'OR', 'XOR', 'HA', 'FA', 'SPLIT:4:1', 'MERGE:4:1'],
-    produces: { id: 'ADD4', name: '4-Bit-Addierer', symbol: '+4', description: 'Addiert zwei 4-Bit-Zahlen mit Übertrag.' },
+    produces: {
+      id: 'ADD4',
+      name: '4-Bit-Addierer',
+      symbol: '+4',
+      description: 'Addiert zwei 4-Bit-Zahlen mit Übertrag.',
+    },
     hint: 'Teile a und b in je 4 Bits. Volladdierer i bekommt ai und bi. Sein carry geht in den Eingang c des Volladdierers i+1; beim ersten kommt c aus cin. Die vier Summenbits fügst du mit einem Bündler wieder zu s zusammen.',
     principle:
       'Ripple-Carry-Addierer: Wie beim schriftlichen Addieren wird Stelle für Stelle addiert und der Übertrag weitergereicht. Ein Bus ist nur eine praktische Bündelung von Einzelleitungen.',
@@ -556,7 +570,12 @@ export const LEVELS: Level[] = [
     outputs: [bus('s', 16), ...bits('cout')],
     spec: { type: 'expr', outputs: { s: 'a + b + cin', cout: '(a + b + cin) >> 16' } },
     palette: ['ADD4', 'SPLIT:16:4', 'MERGE:16:4'],
-    produces: { id: 'ADD16', name: '16-Bit-Addierer', symbol: '+16', description: 'Addiert zwei 16-Bit-Zahlen mit Übertrag.' },
+    produces: {
+      id: 'ADD16',
+      name: '16-Bit-Addierer',
+      symbol: '+16',
+      description: 'Addiert zwei 16-Bit-Zahlen mit Übertrag.',
+    },
     hint: 'Teile a und b mit je einem Teiler 16→4×4. Der 4-Bit-Addierer i bekommt die Teile pi. Sein cout geht in den cin des nächsten. Die Summen fügt ein Bündler 4×4→16 zusammen.',
     principle: 'Hierarchie: Ein größerer Baustein besteht aus mehreren kleineren, die selbst schon geprüft sind.',
     solution: buildSolution(
@@ -594,9 +613,15 @@ export const LEVELS: Level[] = [
     outputs: [bus('neg', 4)],
     spec: { type: 'expr', outputs: { neg: '-a' } },
     palette: ['NOT', 'ADD4', 'SPLIT:4:1', 'MERGE:4:1', 'CONST'],
-    produces: { id: 'NEG4', name: 'Negierer 4 Bit', symbol: '−a', description: 'Bildet das Zweierkomplement einer 4-Bit-Zahl.' },
+    produces: {
+      id: 'NEG4',
+      name: 'Negierer 4 Bit',
+      symbol: '−a',
+      description: 'Bildet das Zweierkomplement einer 4-Bit-Zahl.',
+    },
     hint: 'Teile a in Bits, kehre jedes Bit mit NOT um, bündle sie wieder und führe sie in den 4-Bit-Addierer. Die +1 bekommst du, indem du am Eingang cin eine Konstante 1 anschließt. Der Eingang b bleibt offen (= 0).',
-    principle: 'Zweierkomplement: −a = (NICHT a) + 1. Rechnet man mit einer festen Bitzahl, ist −a dasselbe wie 2ⁿ − a.',
+    principle:
+      'Zweierkomplement: −a = (NICHT a) + 1. Rechnet man mit einer festen Bitzahl, ist −a dasselbe wie 2ⁿ − a.',
     solution: buildSolution({ inputs: [bus('a', 4)], outputs: [bus('neg', 4)] }, (b) => {
       const sp = b.add('SPLIT:4:1', 130, 130);
       const nots = [0, 1, 2, 3].map((i) => b.add('NOT', 260, 30 + i * 80));
@@ -629,9 +654,15 @@ export const LEVELS: Level[] = [
     outputs: [bus('out', 4)],
     spec: { type: 'expr', outputs: { out: 'sel ? b : a' } },
     palette: ['MUX', 'SPLIT:4:1', 'MERGE:4:1'],
-    produces: { id: 'MUX4', name: 'Multiplexer 4 Bit', symbol: 'MUX4', description: 'Wählt zwischen zwei 4-Bit-Zahlen: sel = 0 → a, sel = 1 → b.' },
+    produces: {
+      id: 'MUX4',
+      name: 'Multiplexer 4 Bit',
+      symbol: 'MUX4',
+      description: 'Wählt zwischen zwei 4-Bit-Zahlen: sel = 0 → a, sel = 1 → b.',
+    },
     hint: 'Teile a und b in je 4 Bits. Jede der vier Weichen bekommt sel an den Steuereingang (a), das Bit von b an Eingang b und das Bit von a an Eingang c. Die vier Ergebnisse bündelst du wieder.',
-    principle: 'Ein Steuersignal kann ein ganzes Bündel von Leitungen gleichzeitig umschalten. So „wählt“ ein Computer zwischen Rechenwegen.',
+    principle:
+      'Ein Steuersignal kann ein ganzes Bündel von Leitungen gleichzeitig umschalten. So „wählt“ ein Computer zwischen Rechenwegen.',
     solution: buildSolution({ inputs: [...bits('sel'), bus('a', 4), bus('b', 4)], outputs: [bus('out', 4)] }, (b) => {
       const sa = b.add('SPLIT:4:1', 150, 60);
       const sb = b.add('SPLIT:4:1', 150, 330);
@@ -661,7 +692,12 @@ export const LEVELS: Level[] = [
     outputs: bits('z'),
     spec: { type: 'expr', outputs: { z: 'a == 0' } },
     palette: ['NOT', 'OR', 'SPLIT:4:1'],
-    produces: { id: 'ZERO4', name: 'Null-Erkennung', symbol: '=0', description: 'Zeigt 1, wenn alle 4 Bits der Zahl 0 sind.' },
+    produces: {
+      id: 'ZERO4',
+      name: 'Null-Erkennung',
+      symbol: '=0',
+      description: 'Zeigt 1, wenn alle 4 Bits der Zahl 0 sind.',
+    },
     hint: 'Teile a in Bits. Mit OR findest du heraus, ob mindestens ein Bit 1 ist. Das Gegenteil davon bedeutet: alle sind 0.',
     principle: 'Null erkennen heißt: „irgendein Bit ist 1“ (OR über alle Bits) und das Ergebnis umkehren.',
     solution: buildSolution({ inputs: [bus('a', 4)], outputs: bits('z') }, (b) => {
@@ -719,9 +755,15 @@ export const LEVELS: Level[] = [
     outputs: [bus('r', 4)],
     spec: { type: 'expr', outputs: { r: 'sub ? a - b : a + b' } },
     palette: ['ADD4', 'SUB4', 'MUX4'],
-    produces: { id: 'ADDSUB4', name: 'Addierer/Subtrahierer', symbol: '±4', description: 'Addiert oder subtrahiert, je nach Steuersignal sub.' },
+    produces: {
+      id: 'ADDSUB4',
+      name: 'Addierer/Subtrahierer',
+      symbol: '±4',
+      description: 'Addiert oder subtrahiert, je nach Steuersignal sub.',
+    },
     hint: 'Rechne beides parallel: a + b im Addierer, a − b im Subtrahierer. Die Weiche (MUX4) wählt mit sub das richtige Ergebnis aus.',
-    principle: 'Computer rechnen oft alles aus und wählen dann das Ergebnis aus. Das ist einfacher, als die Schaltung umzubauen.',
+    principle:
+      'Computer rechnen oft alles aus und wählen dann das Ergebnis aus. Das ist einfacher, als die Schaltung umzubauen.',
     solution: buildSolution({ inputs: [bus('a', 4), bus('b', 4), ...bits('sub')], outputs: [bus('r', 4)] }, (b) => {
       const add = b.add('ADD4', 280, 80);
       const sub = b.add('SUB4', 280, 280);
@@ -750,9 +792,15 @@ export const LEVELS: Level[] = [
     outputs: [bus('r', 4)],
     spec: { type: 'expr', outputs: { r: 'sel ? (a | b) : (a & b)' } },
     palette: ['AND', 'OR', 'MUX4', 'SPLIT:4:1', 'MERGE:4:1'],
-    produces: { id: 'LOGIC4', name: 'Bitweise Logik', symbol: '&|', description: 'Verknüpft zwei 4-Bit-Zahlen bitweise mit UND (sel = 0) oder ODER (sel = 1).' },
+    produces: {
+      id: 'LOGIC4',
+      name: 'Bitweise Logik',
+      symbol: '&|',
+      description: 'Verknüpft zwei 4-Bit-Zahlen bitweise mit UND (sel = 0) oder ODER (sel = 1).',
+    },
     hint: 'Teile a und b in Bits. Vier AND und vier OR verknüpfen jedes Bitpaar. Bündle die Ergebnisse zu zwei Zahlen und lass die Weiche mit sel eine davon wählen.',
-    principle: 'Bitweise Operationen wirken auf jede Stelle einzeln, ohne Übertrag. Das unterscheidet sie von der Addition.',
+    principle:
+      'Bitweise Operationen wirken auf jede Stelle einzeln, ohne Übertrag. Das unterscheidet sie von der Addition.',
     solution: buildSolution({ inputs: [bus('a', 4), bus('b', 4), ...bits('sel')], outputs: [bus('r', 4)] }, (b) => {
       const sa = b.add('SPLIT:4:1', 130, 100);
       const sb = b.add('SPLIT:4:1', 130, 330);
@@ -797,29 +845,38 @@ export const LEVELS: Level[] = [
       },
     },
     palette: ['ADDSUB4', 'LOGIC4', 'MUX4', 'ZERO4', 'SPLIT:2:1'],
-    produces: { id: 'ALU4', name: 'ALU 4 Bit', symbol: 'ALU', description: 'Rechenwerk: op wählt +, −, UND, ODER. zr meldet, ob das Ergebnis null ist.' },
+    produces: {
+      id: 'ALU4',
+      name: 'ALU 4 Bit',
+      symbol: 'ALU',
+      description: 'Rechenwerk: op wählt +, −, UND, ODER. zr meldet, ob das Ergebnis null ist.',
+    },
     hint: 'Teile op in op0 und op1. op0 geht als sub an den Addierer/Subtrahierer und als sel an die Bitweise Logik. Die Weiche mit op1 wählt zwischen beiden Ergebnissen. Die Null-Erkennung schaut auf das Ergebnis dieser Weiche.',
-    principle: 'Eine ALU rechnet nicht mit einem Befehl alles, sondern wählt mit Steuerbits aus mehreren fertigen Rechenwegen. Ein Befehlscode ist ein Bündel solcher Steuerbits.',
-    solution: buildSolution({ inputs: [bus('x', 4), bus('y', 4), bus('op', 2)], outputs: [bus('out', 4), ...bits('zr')] }, (b) => {
-      const sp = b.add('SPLIT:2:1', 130, 380);
-      const ar = b.add('ADDSUB4', 300, 60);
-      const lg = b.add('LOGIC4', 300, 240);
-      const mux = b.add('MUX4', 480, 160);
-      const z = b.add('ZERO4', 620, 330);
-      b.wire('in:op', 0, sp, 0);
-      b.wire('in:x', 0, ar, 0);
-      b.wire('in:y', 0, ar, 1);
-      b.wire(sp, 0, ar, 2);
-      b.wire('in:x', 0, lg, 0);
-      b.wire('in:y', 0, lg, 1);
-      b.wire(sp, 0, lg, 2);
-      b.wire(sp, 1, mux, 0);
-      b.wire(ar, 0, mux, 1);
-      b.wire(lg, 0, mux, 2);
-      b.wire(mux, 0, 'out:out', 0);
-      b.wire(mux, 0, z, 0);
-      b.wire(z, 0, 'out:zr', 0);
-    }),
+    principle:
+      'Eine ALU rechnet nicht mit einem Befehl alles, sondern wählt mit Steuerbits aus mehreren fertigen Rechenwegen. Ein Befehlscode ist ein Bündel solcher Steuerbits.',
+    solution: buildSolution(
+      { inputs: [bus('x', 4), bus('y', 4), bus('op', 2)], outputs: [bus('out', 4), ...bits('zr')] },
+      (b) => {
+        const sp = b.add('SPLIT:2:1', 130, 380);
+        const ar = b.add('ADDSUB4', 300, 60);
+        const lg = b.add('LOGIC4', 300, 240);
+        const mux = b.add('MUX4', 480, 160);
+        const z = b.add('ZERO4', 620, 330);
+        b.wire('in:op', 0, sp, 0);
+        b.wire('in:x', 0, ar, 0);
+        b.wire('in:y', 0, ar, 1);
+        b.wire(sp, 0, ar, 2);
+        b.wire('in:x', 0, lg, 0);
+        b.wire('in:y', 0, lg, 1);
+        b.wire(sp, 0, lg, 2);
+        b.wire(sp, 1, mux, 0);
+        b.wire(ar, 0, mux, 1);
+        b.wire(lg, 0, mux, 2);
+        b.wire(mux, 0, 'out:out', 0);
+        b.wire(mux, 0, z, 0);
+        b.wire(z, 0, 'out:zr', 0);
+      },
+    ),
   },
 ];
 

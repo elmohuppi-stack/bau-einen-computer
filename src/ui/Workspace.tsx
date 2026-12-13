@@ -1,11 +1,21 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { compile, countGates } from '../engine/compile';
+import { compile, countGates, failedCompiled } from '../engine/compile';
 import { Simulation } from '../engine/simulate';
-import { cloneCircuit, maskOf, MAX_WIDTH, type Circuit, type CNode, type ComponentDef, type Library, type NodeKind } from '../engine/types';
+import {
+  cloneCircuit,
+  maskOf,
+  MAX_WIDTH,
+  type Circuit,
+  type CNode,
+  type ComponentDef,
+  type Library,
+  type NodeKind,
+} from '../engine/types';
 import { truthTable } from '../engine/validate';
 import { inId, startCircuit } from '../levels/builder';
 import { nandCountOf, runLevel, type LevelReport } from '../levels/check';
 import type { Level } from '../levels/levels';
+import { isSolutionCircuit } from '../levels/solution';
 import { Canvas, type CanvasHandle, type Sel } from './Canvas';
 import { HelpPanel } from './HelpPanel';
 import { TruthTable } from './TruthTable';
@@ -17,10 +27,12 @@ interface Props {
   completed: boolean;
   /** Die Aufgabe wurde mit geladener Musterlösung gelöst bzw. die Lösung ist geladen. */
   assisted?: boolean;
-  onAssist?: (on: boolean) => void;
+  /** `force` überschreibt die Regel „nachträglich nicht mehr markieren“, wenn die Schaltung exakt die Lösung ist. */
+  onAssist?: (on: boolean, force?: boolean) => void;
   nextLevel?: Level;
   onPersist: (c: Circuit) => void;
-  onSolved: (c: Circuit) => void;
+  /** `independent` ist true, wenn die Lösung ohne geladene Musterlösung bestanden wurde. */
+  onSolved: (c: Circuit, independent: boolean) => void;
   onSaveComponent?: (name: string, c: Circuit) => string | null;
   onBack: () => void;
   onNext?: () => void;
@@ -46,10 +58,13 @@ export function Workspace(props: Props) {
   const undo = useRef<Circuit[]>([]);
   const redo = useRef<Circuit[]>([]);
   const circuitRef = useRef(circuit);
+  /** Wurde in diesem Versuch die Musterlösung geladen? Dann zählt ein Erfolg nicht als eigenständig. */
+  const loadedSolution = useRef(false);
   const [inputs, setInputs] = useState<Record<string, number>>({});
   const [drill, setDrill] = useState<string[]>([]);
   const [signalView, setSignalView] = useState(false);
   const [helpTier, setHelpTier] = useState(0);
+  const [attempted, setAttempted] = useState(false);
   const [checked, setChecked] = useState<LevelReport | null>(null);
   const [success, setSuccess] = useState(false);
   const [introOpen, setIntroOpen] = useState(!props.completed && !!level);
@@ -76,6 +91,8 @@ export function Workspace(props: Props) {
     redo.current.push(circuitRef.current);
     circuitRef.current = prev;
     setCircuitState(prev);
+    setChecked(null);
+    setSuccess(false);
   }, []);
   const doRedo = useCallback(() => {
     const next = redo.current.pop();
@@ -83,6 +100,8 @@ export function Workspace(props: Props) {
     undo.current.push(circuitRef.current);
     circuitRef.current = next;
     setCircuitState(next);
+    setChecked(null);
+    setSuccess(false);
   }, []);
 
   useEffect(() => {
@@ -113,12 +132,26 @@ export function Workspace(props: Props) {
   // --- Übersetzen und Simulieren ---
   const structure = useMemo(() => structureKey(circuit), [circuit]);
   // Für Tests: vollständige Schaltung mit abgekürzten Bausteinen.
-  const testCompiled = useMemo(() => compile(circuit, lib), [structure, lib]); // eslint-disable-line react-hooks/exhaustive-deps
+  const testCompiled = useMemo(() => {
+    try {
+      return compile(circuit, lib);
+    } catch (e) {
+      return failedCompiled(
+        `Die Schaltung konnte nicht übersetzt werden: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
+  }, [structure, lib]); // eslint-disable-line react-hooks/exhaustive-deps
   // Für die Anzeige: der Baustein, in den man hineinschaut, wird vollständig zerlegt.
-  const compiled = useMemo(
-    () => (drill.length ? compile(circuit, lib, { drill }) : testCompiled),
-    [structure, lib, drill, testCompiled], // eslint-disable-line react-hooks/exhaustive-deps
-  );
+  const compiled = useMemo(() => {
+    if (!drill.length) return testCompiled;
+    try {
+      return compile(circuit, lib, { drill });
+    } catch (e) {
+      return failedCompiled(
+        `Die Schaltung konnte nicht übersetzt werden: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
+  }, [structure, lib, drill, testCompiled]); // eslint-disable-line react-hooks/exhaustive-deps
   const sim = useMemo(() => new Simulation(compiled), [compiled]);
   useMemo(() => {
     sim.settle(new Map(Object.entries(inputs)));
@@ -130,7 +163,14 @@ export function Workspace(props: Props) {
     () => (level ? runLevel(circuit, lib, level, testCompiled) : null),
     [testCompiled, level], // eslint-disable-line react-hooks/exhaustive-deps
   );
-  const freeTable = useMemo(() => (level ? null : truthTable(testCompiled)), [testCompiled, level]);
+  const freeTable = useMemo(() => {
+    if (level) return null;
+    try {
+      return truthTable(testCompiled);
+    } catch {
+      return null;
+    }
+  }, [testCompiled, level]);
   const hasClock = testCompiled.dffs.length > 0 || testCompiled.inputs.some((i) => i.label.toLowerCase() === 'clk');
 
   const pulseClock = () => {
@@ -159,7 +199,7 @@ export function Workspace(props: Props) {
       crumbs.push({ name: def.name, depth: i + 1 });
     }
     return { circuit: c, path, crumbs };
-  }, [circuit, drill, lib]);
+  }, [circuit, drill, level, lib]);
   const readonly = drill.length > 0;
 
   const openNode = (nodeId: string) => {
@@ -201,26 +241,42 @@ export function Workspace(props: Props) {
     ? level.inputs.map((p) => inputs[inId(p.name)] ?? 0)
     : testCompiled.inputs.map((i) => inputs[i.nodeId] ?? 0);
 
-  const nandNow = useMemo(
-    () => (level?.maxNand !== undefined ? nandCountOf(circuit, lib) : 0),
-    [structure, lib, level], // eslint-disable-line react-hooks/exhaustive-deps
-  );
+  const nandNow = useMemo(() => {
+    if (level?.maxNand === undefined) return 0;
+    try {
+      return nandCountOf(circuit, lib);
+    } catch {
+      return 0;
+    }
+  }, [structure, lib, level]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const restart = () => {
     if (!level) return;
     setCircuit(cloneCircuit(level.start ?? startCircuit(level)), true);
+    // Ein Neustart ist ein echter Neuanfang: Die alte Schaltung (z. B. Musterlösung) darf nicht per Undo zurückkommen.
+    undo.current = [];
+    redo.current = [];
+    loadedSolution.current = false;
     setDrill([]);
     setInputs({});
-    props.onAssist?.(false);
+    setChecked(null);
+    setSuccess(false);
+    setAttempted(false);
+    setHelpTier(0);
+    // Die Markierung „mit Lösung“ bleibt bestehen, bis die Aufgabe nachweislich eigenständig gelöst wurde.
     setTimeout(() => canvas.current?.fit(), 0);
   };
 
   // --- Prüfen ---
   const check = () => {
     if (!report) return;
+    setAttempted(true);
     setChecked(report);
     if (report.passed) {
-      props.onSolved(circuit);
+      const solution = level ? isSolutionCircuit(circuit, level.solution) : false;
+      // Wer die Musterlösung geladen hat, soll nicht als „ohne Lösung“ gelten – auch nach Neustart/Undo/Import.
+      if (solution) props.onAssist?.(true, true);
+      props.onSolved(circuit, !solution && !loadedSolution.current);
       setSuccess(true);
       setHelpTier(0);
     } else if (helpTier === 0) {
@@ -237,13 +293,23 @@ export function Workspace(props: Props) {
       name: d.name,
       hint: `${d.description ?? ''}${d.primitive ? '' : ` Besteht aus ${countGates(d.id, lib)} NAND-Gattern.`}`,
     });
-    const constItem: PaletteItem = { key: 'CONST', kind: 'CONST', name: 'Konstante', hint: 'Ein fester Wert, z. B. dauerhaft 1' };
-    if (level) return level.palette.map((id) => (id === 'CONST' ? constItem : lib[id] ? comp(lib[id]) : null)).filter((x): x is PaletteItem => !!x);
+    const constItem: PaletteItem = {
+      key: 'CONST',
+      kind: 'CONST',
+      name: 'Konstante',
+      hint: 'Ein fester Wert, z. B. dauerhaft 1',
+    };
+    if (level)
+      return level.palette
+        .map((id) => (id === 'CONST' ? constItem : lib[id] ? comp(lib[id]) : null))
+        .filter((x): x is PaletteItem => !!x);
     return [
       { key: 'IN', kind: 'INPUT', name: 'Schalter', hint: 'Eingang der Schaltung (Breite einstellbar)' },
       { key: 'OUT', kind: 'OUTPUT', name: 'Lampe', hint: 'Ausgang der Schaltung (Breite einstellbar)' },
       { key: 'CONST', kind: 'CONST', name: 'Konstante', hint: 'Ein fester Wert, z. B. dauerhaft 1' },
-      ...Object.values(lib).filter((d) => !d.hidden).map(comp),
+      ...Object.values(lib)
+        .filter((d) => !d.hidden)
+        .map(comp),
     ];
   }, [level, lib]);
 
@@ -271,12 +337,15 @@ export function Workspace(props: Props) {
   // --- Eigenschaften des ausgewählten Schalters / der Lampe / Konstante ---
   const selectedNode: CNode | undefined =
     !readonly && selection?.type === 'node' ? circuit.nodes.find((n) => n.id === selection.id) : undefined;
-  const editable = selectedNode && (selectedNode.kind === 'CONST' || (selectedNode.kind !== 'COMP' && !selectedNode.fixed));
+  const editable =
+    selectedNode && (selectedNode.kind === 'CONST' || (selectedNode.kind !== 'COMP' && !selectedNode.fixed));
   const patchNode = (id: string, patch: Partial<CNode>, record: boolean) =>
     setCircuit({ ...circuit, nodes: circuit.nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)) }, record);
   const duplicateLabel =
     selectedNode && selectedNode.kind !== 'CONST'
-      ? circuit.nodes.some((n) => n.id !== selectedNode.id && n.kind === selectedNode.kind && n.label === selectedNode.label)
+      ? circuit.nodes.some(
+          (n) => n.id !== selectedNode.id && n.kind === selectedNode.kind && n.label === selectedNode.label,
+        )
       : false;
 
   const saveAsComponent = () => {
@@ -312,7 +381,9 @@ export function Workspace(props: Props) {
   return (
     <div className="workspace">
       <header className="topbar">
-        <button className="ghost" onClick={props.onBack}>← Übersicht</button>
+        <button className="ghost" onClick={props.onBack}>
+          ← Übersicht
+        </button>
         <h1>{level ? level.title : 'Freie Werkstatt'}</h1>
         <div className="spacer" />
         {hasClock && (
@@ -320,13 +391,25 @@ export function Workspace(props: Props) {
             ⏱ Takt
           </button>
         )}
-        <button className="ghost" onClick={doUndo} title="Rückgängig (⌘Z)">↶</button>
-        <button className="ghost" onClick={doRedo} title="Wiederholen (⇧⌘Z)">↷</button>
+        <button className="ghost" onClick={doUndo} title="Rückgängig (⌘Z)">
+          ↶
+        </button>
+        <button className="ghost" onClick={doRedo} title="Wiederholen (⇧⌘Z)">
+          ↷
+        </button>
         <div className="segmented" role="group" aria-label="Ansicht">
-          <button className={!signalView ? 'active' : ''} onClick={() => setSignalView(false)}>Bausteinansicht</button>
-          <button className={signalView ? 'active' : ''} onClick={() => setSignalView(true)}>Signalansicht</button>
+          <button className={!signalView ? 'active' : ''} onClick={() => setSignalView(false)}>
+            Bausteinansicht
+          </button>
+          <button className={signalView ? 'active' : ''} onClick={() => setSignalView(true)}>
+            Signalansicht
+          </button>
         </div>
-        {level && <button className="ghost" onClick={() => setIntroOpen(true)}>Aufgabe</button>}
+        {level && (
+          <button className="ghost" onClick={() => setIntroOpen(true)}>
+            Aufgabe
+          </button>
+        )}
       </header>
 
       <div className="main">
@@ -351,7 +434,9 @@ export function Workspace(props: Props) {
 
           {editable && selectedNode && (
             <div className="card inspector">
-              <h3>{selectedNode.kind === 'INPUT' ? 'Schalter' : selectedNode.kind === 'OUTPUT' ? 'Lampe' : 'Konstante'}</h3>
+              <h3>
+                {selectedNode.kind === 'INPUT' ? 'Schalter' : selectedNode.kind === 'OUTPUT' ? 'Lampe' : 'Konstante'}
+              </h3>
               {selectedNode.kind !== 'CONST' && (
                 <label>
                   Name
@@ -373,7 +458,9 @@ export function Workspace(props: Props) {
                   }}
                 >
                   {[1, 2, 4, 8, MAX_WIDTH].map((w) => (
-                    <option key={w} value={w}>{w === 1 ? '1 Bit' : `${w} Bit (Bus)`}</option>
+                    <option key={w} value={w}>
+                      {w === 1 ? '1 Bit' : `${w} Bit (Bus)`}
+                    </option>
                   ))}
                 </select>
               </label>
@@ -386,7 +473,11 @@ export function Workspace(props: Props) {
                     max={maskOf(selectedNode.width ?? 1)}
                     value={selectedNode.value ?? 0}
                     onChange={(e) =>
-                      patchNode(selectedNode.id, { value: (Number(e.target.value) || 0) & maskOf(selectedNode.width ?? 1) }, false)
+                      patchNode(
+                        selectedNode.id,
+                        { value: (Number(e.target.value) || 0) & maskOf(selectedNode.width ?? 1) },
+                        false,
+                      )
                     }
                   />
                 </label>
@@ -396,10 +487,18 @@ export function Workspace(props: Props) {
           )}
 
           <div className="palette-help muted small">
-            <p><b>Ziehen</b> oder <b>klicken</b> fügt Bauteile hinzu.</p>
-            <p>Leitung: vom Ausgang (rechts) zum Eingang (links) ziehen. Dicke Leitungen sind Busse mit mehreren Bit.</p>
-            <p><b>Entf</b> löscht die Auswahl.</p>
-            <p><b>Doppelklick</b> auf einen Baustein öffnet die Schaltungsansicht.</p>
+            <p>
+              <b>Ziehen</b> oder <b>klicken</b> fügt Bauteile hinzu.
+            </p>
+            <p>
+              Leitung: vom Ausgang (rechts) zum Eingang (links) ziehen. Dicke Leitungen sind Busse mit mehreren Bit.
+            </p>
+            <p>
+              <b>Entf</b> löscht die Auswahl.
+            </p>
+            <p>
+              <b>Doppelklick</b> auf einen Baustein öffnet die Schaltungsansicht.
+            </p>
           </div>
           {!level && (
             <div className="palette-actions">
@@ -421,7 +520,11 @@ export function Workspace(props: Props) {
               {view.crumbs.map((c, i) => (
                 <span key={i}>
                   {i > 0 && <span className="muted"> › </span>}
-                  <button className="link" onClick={() => setDrill(drill.slice(0, c.depth))} disabled={i === view.crumbs.length - 1}>
+                  <button
+                    className="link"
+                    onClick={() => setDrill(drill.slice(0, c.depth))}
+                    disabled={i === view.crumbs.length - 1}
+                  >
                     {c.name}
                   </button>
                 </span>
@@ -430,6 +533,7 @@ export function Workspace(props: Props) {
             </div>
           )}
           <Canvas
+            key={view.path}
             ref={canvas}
             circuit={view.circuit}
             lib={lib}
@@ -445,7 +549,11 @@ export function Workspace(props: Props) {
             onOpen={openNode}
             onSelect={setSelection}
           />
-          {!sim.stable && <div className="banner warn">Die Schaltung kommt nicht zur Ruhe – irgendwo schwingt ein Signal hin und her.</div>}
+          {!sim.stable && (
+            <div className="banner warn">
+              Die Schaltung kommt nicht zur Ruhe – irgendwo schwingt ein Signal hin und her.
+            </div>
+          )}
           {compiled.errors.length > 0 && sim.stable && <div className="banner warn">{compiled.errors[0]}</div>}
           {toast && <div className="toast">{toast}</div>}
         </section>
@@ -460,9 +568,15 @@ export function Workspace(props: Props) {
                   NAND-Gatter: {nandNow} von höchstens {level.maxNand}
                 </p>
               )}
-              <button className="primary wide" onClick={check}>Schaltung prüfen</button>
+              <button className="primary wide" onClick={check}>
+                Schaltung prüfen
+              </button>
               {props.assisted && (
-                <button className="ghost wide" onClick={restart} title="Beginne die Aufgabe noch einmal von vorn, diesmal ohne die Musterlösung">
+                <button
+                  className="ghost wide"
+                  onClick={restart}
+                  title="Beginne die Aufgabe noch einmal von vorn, diesmal ohne die Musterlösung"
+                >
                   Neu beginnen (ohne Lösung)
                 </button>
               )}
@@ -495,8 +609,8 @@ export function Workspace(props: Props) {
                 />
                 {!report.exhaustive && (
                   <p className="muted small">
-                    Zu viele Kombinationen für eine vollständige Tabelle. Geprüft werden {report.rows.length} Randfälle und
-                    Stichproben, gezeigt sind die ersten {MAX_TABLE_ROWS}.
+                    Zu viele Kombinationen für eine vollständige Tabelle. Geprüft werden {report.rows.length} Randfälle
+                    und Stichproben, gezeigt sind die ersten {MAX_TABLE_ROWS}.
                   </p>
                 )}
               </>
@@ -511,8 +625,8 @@ export function Workspace(props: Props) {
               />
             ) : (
               <p className="muted small">
-                Für diese Schaltung gibt es keine vollständige Tabelle (zu viele Eingänge oder sie enthält ein Gedächtnis).
-                Probiere sie mit den Schaltern und dem Takt aus.
+                Für diese Schaltung gibt es keine vollständige Tabelle (zu viele Eingänge oder sie enthält ein
+                Gedächtnis). Probiere sie mit den Schaltern und dem Takt aus.
               </p>
             )}
           </div>
@@ -526,10 +640,16 @@ export function Workspace(props: Props) {
               circuit={circuit}
               lib={lib}
               stable={sim.stable}
+              attempted={attempted}
               onPickRow={setRow}
               onLoadSolution={() => {
+                // Die Hilfestufe 4 ist nur nach einem Versuch erreichbar; die Markierung bleibt trotzdem ehrlich.
+                setAttempted(true);
+                loadedSolution.current = true;
                 props.onAssist?.(true);
                 setCircuit(cloneCircuit(level.solution), true);
+                setChecked(null);
+                setSuccess(false);
                 setDrill([]);
                 setTimeout(() => canvas.current?.fit(), 0);
               }}
@@ -542,10 +662,20 @@ export function Workspace(props: Props) {
         <div className="modal-backdrop" onClick={() => setIntroOpen(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <h2>{level.title}</h2>
-            {level.tag && <p><span className="badge">{level.tag}</span></p>}
-            {level.story.map((p, i) => <p key={i}>{p}</p>)}
-            <p className="goal-line"><b>Ziel:</b> {level.goal}</p>
-            <button className="primary" onClick={() => setIntroOpen(false)}>Los geht's</button>
+            {level.tag && (
+              <p>
+                <span className="badge">{level.tag}</span>
+              </p>
+            )}
+            {level.story.map((p, i) => (
+              <p key={i}>{p}</p>
+            ))}
+            <p className="goal-line">
+              <b>Ziel:</b> {level.goal}
+            </p>
+            <button className="primary" onClick={() => setIntroOpen(false)}>
+              Los geht's
+            </button>
           </div>
         </div>
       )}
@@ -560,7 +690,8 @@ export function Workspace(props: Props) {
             </p>
             {props.assisted && (
               <p className="muted">
-                Diese Aufgabe zählt als gelöst, aber du hast die Musterlösung benutzt. Versuche es später noch einmal allein: Mit „Neu beginnen“ startest du von vorn.
+                Diese Aufgabe zählt als gelöst, aber du hast die Musterlösung benutzt. Versuche es später noch einmal
+                allein: Mit „Neu beginnen“ startest du von vorn.
               </p>
             )}
             {level.unlocks && (
@@ -580,11 +711,17 @@ export function Workspace(props: Props) {
               </div>
             )}
             <div className="row">
-              <button className="ghost" onClick={() => setSuccess(false)}>Hier bleiben</button>
+              <button className="ghost" onClick={() => setSuccess(false)}>
+                Hier bleiben
+              </button>
               {props.nextLevel ? (
-                <button className="primary" onClick={props.onNext}>Weiter: {props.nextLevel.title} →</button>
+                <button className="primary" onClick={props.onNext}>
+                  Weiter: {props.nextLevel.title} →
+                </button>
               ) : (
-                <button className="primary" onClick={props.onBack}>Zur Übersicht</button>
+                <button className="primary" onClick={props.onBack}>
+                  Zur Übersicht
+                </button>
               )}
             </div>
           </div>

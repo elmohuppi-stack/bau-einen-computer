@@ -59,6 +59,21 @@ export interface Compiled {
   badWires: Set<string>;
 }
 
+/** Notfall-Ergebnis, wenn eine Schaltung gar nicht übersetzt werden kann (keine Exception im UI). */
+export function failedCompiled(message: string): Compiled {
+  return {
+    netCount: 0,
+    gates: [],
+    dffs: [],
+    schedule: [],
+    pinNet: new Map(),
+    inputs: [],
+    outputs: [],
+    errors: [message],
+    badWires: new Set(),
+  };
+}
+
 export interface CompileOptions {
   /** Kleine kombinatorische Bausteine durch Tabellen ersetzen (Standard: ja). */
   shortcut?: boolean;
@@ -88,14 +103,13 @@ function lutOf(def: ComponentDef, lib: Library): Lut | null {
   if (lutCache.has(def)) return lutCache.get(def) ?? null;
   if (!def.circuit || lutInProgress.has(def)) return null;
   lutInProgress.add(def);
-  let result: Lut | null = null;
   try {
-    result = buildLut(def, lib);
+    const result = buildLut(def, lib);
+    lutCache.set(def, result);
+    return result;
   } finally {
     lutInProgress.delete(def);
   }
-  lutCache.set(def, result);
-  return result;
 }
 
 function buildLut(def: ComponentDef, lib: Library): Lut | null {
@@ -264,11 +278,13 @@ export function compile(circuit: Circuit, lib: Library, opts: CompileOptions = {
 
         def.inputs.forEach((_, i) => {
           const innerNode = def.inputNodes?.[i];
-          if (innerNode && !link(insK[i], pinKey(inner, innerNode, 'o', 0))) addError(`Baustein „${def.name}“ ist inkonsistent.`);
+          if (innerNode && !link(insK[i], pinKey(inner, innerNode, 'o', 0)))
+            addError(`Baustein „${def.name}“ ist inkonsistent.`);
         });
         def.outputs.forEach((_, i) => {
           const innerNode = def.outputNodes?.[i];
-          if (innerNode && !link(outsK[i], pinKey(inner, innerNode, 'i', 0))) addError(`Baustein „${def.name}“ ist inkonsistent.`);
+          if (innerNode && !link(outsK[i], pinKey(inner, innerNode, 'i', 0)))
+            addError(`Baustein „${def.name}“ ist inkonsistent.`);
         });
         walk(def.circuit, inner, [...stack, type]);
       }
@@ -280,7 +296,9 @@ export function compile(circuit: Circuit, lib: Library, opts: CompileOptions = {
       if (!link(a, b)) {
         if (path === '') {
           badWires.add(w.id);
-          addError(`Eine Leitung verbindet ${width.get(a)} Bit mit ${width.get(b)} Bit. Dazu brauchst du einen Teiler oder Bündler.`);
+          addError(
+            `Eine Leitung verbindet ${width.get(a)} Bit mit ${width.get(b)} Bit. Dazu brauchst du einen Teiler oder Bündler.`,
+          );
         } else {
           addError('Ein Baustein enthält eine Leitung mit falscher Breite.');
         }
@@ -302,11 +320,11 @@ export function compile(circuit: Circuit, lib: Library, opts: CompileOptions = {
     return n;
   };
   const pinNet = new Map<string, number>();
-  for (const key of [...keyIndex.keys()]) pinNet.set(key, netOf(key));
+  for (const key of keyIndex.keys()) pinNet.set(key, netOf(key));
 
   const gates: Gate[] = rawGates.map((g) => {
     const ins = g.ins.map(netOf);
-    return { type: g.type, fn: g.fn, ins, outs: g.outs.map(netOf), buf: new Array<number>(ins.length).fill(0) };
+    return { type: g.type, fn: g.fn, ins, outs: g.outs.map(netOf), buf: Array.from({ length: ins.length }, () => 0) };
   });
   const dffs: Dff[] = rawDffs.map((f) => ({ d: netOf(f.d), clk: netOf(f.clk), q: netOf(f.q) }));
   const netCount = rootToNet.size;

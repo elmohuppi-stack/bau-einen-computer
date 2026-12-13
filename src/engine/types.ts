@@ -73,8 +73,6 @@ export interface ComponentDef {
 
 export type Library = Record<string, ComponentDef>;
 
-export const emptyCircuit = (): Circuit => ({ nodes: [], wires: [] });
-
 export function cloneCircuit(c: Circuit): Circuit {
   return JSON.parse(JSON.stringify(c)) as Circuit;
 }

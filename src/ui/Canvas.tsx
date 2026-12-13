@@ -80,16 +80,20 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const [sel, setSelState] = useState<Sel>(null);
   const setSel = useCallback((s: Sel) => {
     setSelState(s);
-    latest.current.onSelect?.(s);
+    latestRef.current.onSelect?.(s);
   }, []);
   const [temp, setTemp] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
   const drag = useRef<Drag | null>(null);
   const [place, setPlace] = useState<Placing | null>(null);
   const lastClick = useRef<{ id: string; t: number } | null>(null);
-  const latest = useRef(props);
-  latest.current = props;
+  const latestRef = useRef(props);
   const viewRef = useRef(view);
-  viewRef.current = view;
+  useEffect(() => {
+    latestRef.current = props;
+  }, [props]);
+  useEffect(() => {
+    viewRef.current = view;
+  }, [view]);
 
   const toWorld = useCallback((clientX: number, clientY: number) => {
     const r = svgRef.current!.getBoundingClientRect();
@@ -99,7 +103,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
 
   const fit = useCallback(() => {
     const svg = svgRef.current;
-    const { circuit: c, lib: l } = latest.current;
+    const { circuit: c, lib: l } = latestRef.current;
     if (!svg) return;
     const W = svg.clientWidth || 800;
     const H = svg.clientHeight || 600;
@@ -107,7 +111,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       setView({ x: 0, y: 0, k: 1 });
       return;
     }
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    let x0 = Infinity,
+      y0 = Infinity,
+      x1 = -Infinity,
+      y1 = -Infinity;
     for (const n of c.nodes) {
       const s = nodeSize(n, l);
       x0 = Math.min(x0, n.x);
@@ -117,13 +124,16 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     }
     const pad = 50;
     const k = Math.min(1.4, Math.max(0.55, Math.min(W / (x1 - x0 + pad * 2), H / (y1 - y0 + pad * 2))));
-    setView({ k, x: Math.max(20 - x0 * k, (W - (x1 - x0) * k) / 2 - x0 * k), y: Math.max(20 - y0 * k, (H - (y1 - y0) * k) / 2 - y0 * k) });
+    setView({
+      k,
+      x: Math.max(20 - x0 * k, (W - (x1 - x0) * k) / 2 - x0 * k),
+      y: Math.max(20 - y0 * k, (H - (y1 - y0) * k) / 2 - y0 * k),
+    });
   }, []);
 
   useEffect(() => {
     fit();
-    setSel(null);
-  }, [path, fit, setSel]);
+  }, [fit]);
 
   useEffect(() => {
     const svg = svgRef.current!;
@@ -134,7 +144,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
 
   const addNode = useCallback(
     (kind: NodeKind, type?: string, at?: { x: number; y: number }) => {
-      const { circuit: c, onChange } = latest.current;
+      const { circuit: c, onChange } = latestRef.current;
       let pos = at;
       if (!pos) {
         const svg = svgRef.current!;
@@ -150,7 +160,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         const used = new Set(c.nodes.filter((n) => n.kind === kind).map((n) => n.label));
         let label = '';
         if (kind === 'INPUT') {
-          for (let i = 0; i < 26 && !label; i++) if (!used.has(String.fromCharCode(97 + i))) label = String.fromCharCode(97 + i);
+          for (let i = 0; i < 26 && !label; i++)
+            if (!used.has(String.fromCharCode(97 + i))) label = String.fromCharCode(97 + i);
           if (!label) label = `in${used.size}`;
         } else {
           label = 'out';
@@ -170,10 +181,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (readonly || !sel) return;
-      const t = e.target as HTMLElement;
-      if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA') return;
+      const t = e.target as HTMLElement | null;
+      if (!t || typeof t.closest !== 'function') return;
+      if (t.closest('input, textarea, select, button, [contenteditable="true"]')) return;
       if (e.key !== 'Delete' && e.key !== 'Backspace') return;
-      const { circuit: c, onChange } = latest.current;
+      const { circuit: c, onChange } = latestRef.current;
       if (sel.type === 'wire') {
         onChange({ ...c, wires: c.wires.filter((w) => w.id !== sel.id) }, true);
       } else {
@@ -249,7 +261,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       const first = !d.moved;
       d.moved = true;
       const p = toWorld(e.clientX, e.clientY);
-      const { circuit: c, onChange } = latest.current;
+      const { circuit: c, onChange } = latestRef.current;
       const x = snap(p.x - d.dx);
       const y = snap(p.y - d.dy);
       onChange({ ...c, nodes: c.nodes.map((n) => (n.id === d.id ? { ...n, x, y } : n)) }, first);
@@ -267,20 +279,18 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       if (!d.moved) setSel(null);
     } else if (d.mode === 'node') {
       if (!d.moved) {
-        const n = latest.current.circuit.nodes.find((x) => x.id === d.id);
+        const n = latestRef.current.circuit.nodes.find((x) => x.id === d.id);
         if (!n) return;
         // Doppelklick selbst erkennen (Pointer-Capture verhindert native dblclick-Events).
         const now = performance.now();
         const dbl = lastClick.current?.id === n.id && now - lastClick.current.t < 350;
         lastClick.current = dbl ? null : { id: n.id, t: now };
-        if (n.kind === 'INPUT' && !readonly) {
-          const w = nodeSize(n, latest.current.lib).w;
-          const delta = (n.width ?? 1) > 1 && toWorld(e.clientX, e.clientY).x < n.x + w / 2 ? -1 : 1;
-          latest.current.onToggleInput(n.id, delta);
+        if (n.kind === 'INPUT' && !readonly && (n.width ?? 1) === 1) {
+          latestRef.current.onToggleInput(n.id, 1);
         }
         if (dbl) {
-          if (n.kind === 'COMP') latest.current.onOpen(n.id);
-          else if (n.kind === 'INPUT' && (n.width ?? 1) > 1 && !readonly) latest.current.onPromptInput(n.id);
+          if (n.kind === 'COMP') latestRef.current.onOpen(n.id);
+          else if (n.kind === 'INPUT' && (n.width ?? 1) > 1 && !readonly) latestRef.current.onPromptInput(n.id);
         }
       }
     } else {
@@ -294,7 +304,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       if (dir === d.dir) return;
       const from = d.dir === 'o' ? { node: d.node, pin: d.pin } : { node, pin };
       const to = d.dir === 'o' ? { node, pin } : { node: d.node, pin: d.pin };
-      const { circuit: c, onChange } = latest.current;
+      const { circuit: c, onChange } = latestRef.current;
       // Ein Eingang kann nur von einer Leitung gespeist werden: alte Leitung ersetzen.
       const wires = c.wires.filter((w) => !(w.to.node === to.node && w.to.pin === to.pin));
       const wire: Wire = { id: newId('w'), from, to };
@@ -325,7 +335,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       };
       const onUpPlace = (e: PointerEvent) => {
         cleanup();
-        if (latest.current.readonly) return;
+        if (latestRef.current.readonly) return;
         if (!p.moved) {
           addNode(kind, type); // einfacher Klick: in der Mitte einfügen
           return;
@@ -334,7 +344,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
         if (!inside) return;
         const w = toWorld(e.clientX, e.clientY);
-        const size = nodeSize({ id: '', kind, type, x: 0, y: 0 }, latest.current.lib);
+        const size = nodeSize({ id: '', kind, type, x: 0, y: 0 }, latestRef.current.lib);
         addNode(kind, type, { x: w.x - size.w / 2, y: w.y - size.h / 2 });
       };
       const onCancel = () => cleanup();
@@ -393,22 +403,37 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
             const state = v === undefined ? 'unknown' : v === 0 ? 'off' : 'on';
             const bad = badWires.has(w.id) && path === '';
             return (
-              <g key={w.id} className={`wire ${state} ${width > 1 ? 'bus' : ''} ${bad ? 'bad' : ''} ${selected ? 'selected' : ''}`}>
-                <path d={d} className="wire-hit" onPointerDown={(e) => {
-                  if (readonly) return;
-                  e.stopPropagation();
-                  setSel({ type: 'wire', id: w.id });
-                }} />
+              <g
+                key={w.id}
+                className={`wire ${state} ${width > 1 ? 'bus' : ''} ${bad ? 'bad' : ''} ${selected ? 'selected' : ''}`}
+              >
+                <path
+                  d={d}
+                  className="wire-hit"
+                  onPointerDown={(e) => {
+                    if (readonly) return;
+                    e.stopPropagation();
+                    setSel({ type: 'wire', id: w.id });
+                  }}
+                />
                 <path d={d} className="wire-line" />
                 {signalView && v !== undefined && v !== 0 && width === 1 && <path d={d} className="wire-flow" />}
                 {width > 1 && v !== undefined && (
                   <g className="bus-badge" pointerEvents="none">
                     <rect x={(p1.x + p2.x) / 2 - 18} y={(p1.y + p2.y) / 2 - 9} width={36} height={18} rx={9} />
-                    <text x={(p1.x + p2.x) / 2} y={(p1.y + p2.y) / 2 + 4} textAnchor="middle">{v}</text>
+                    <text x={(p1.x + p2.x) / 2} y={(p1.y + p2.y) / 2 + 4} textAnchor="middle">
+                      {v}
+                    </text>
                   </g>
                 )}
                 {bad && (
-                  <text x={(p1.x + p2.x) / 2} y={(p1.y + p2.y) / 2 - 14} textAnchor="middle" className="bad-label" pointerEvents="none">
+                  <text
+                    x={(p1.x + p2.x) / 2}
+                    y={(p1.y + p2.y) / 2 - 14}
+                    textAnchor="middle"
+                    className="bad-label"
+                    pointerEvents="none"
+                  >
                     {width} ≠ {pinWidth(b, lib, 'i', w.to.pin)} Bit
                   </text>
                 )}
@@ -429,15 +454,22 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
               readonly={readonly}
               onNodeDown={onNodeDown}
               onPinDown={onPinDown}
+              onStepInput={(id, delta) => latestRef.current.onToggleInput(id, delta)}
             />
           ))}
         </g>
       </svg>
       {place?.moved && <PlaceGhost place={place} lib={lib} k={view.k} />}
       <div className="canvas-tools">
-        <button onClick={() => setView((v) => ({ ...v, k: Math.min(3, v.k * 1.2) }))} title="Vergrößern">+</button>
-        <button onClick={() => setView((v) => ({ ...v, k: Math.max(0.2, v.k / 1.2) }))} title="Verkleinern">−</button>
-        <button onClick={fit} title="Alles anzeigen">⤢</button>
+        <button onClick={() => setView((v) => ({ ...v, k: Math.min(3, v.k * 1.2) }))} title="Vergrößern">
+          +
+        </button>
+        <button onClick={() => setView((v) => ({ ...v, k: Math.max(0.2, v.k / 1.2) }))} title="Verkleinern">
+          −
+        </button>
+        <button onClick={fit} title="Alles anzeigen">
+          ⤢
+        </button>
       </div>
     </div>
   );
