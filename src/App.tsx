@@ -113,6 +113,7 @@ export function App() {
         <div>
           <h1>Logic Factory</h1>
           <p className="tagline">Vom einzelnen Bit zum eigenen Computer. Vom Schalter zum Programm.</p>
+          <p className="tagline legal-links"><a href="../../index.html">← Science &amp; Fun</a> · <a href="../../datenschutz.html">Datenschutz</a></p>
         </div>
         <div className="progress">
           <span className="big">{doneCount}</span>

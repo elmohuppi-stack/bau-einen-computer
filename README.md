@@ -38,3 +38,20 @@ und spätere Aufgaben verwenden genau diese selbst gebauten Bausteine (NOT → A
 - **Hilfe:** `levels/diagnose.ts` benennt konstante Ausgänge, ignorierte Eingänge und verwechselte Gatter.
 - **Musterlösung:** Wer sie lädt, markiert die Aufgabe als „mit Lösung“ (`SaveState.assisted`); „Neu beginnen“ hebt das auf.
 - Das Positionspapier steht in [docs/positionspapier.md](docs/positionspapier.md).
+
+## In Science & Fun
+
+Ausgeliefert wird Logic Factory auf Science & Fun unter
+[science.elmarhepp.de/apps/bau-einen-computer/](https://science.elmarhepp.de/apps/bau-einen-computer/).
+Dort liegt nur der fertige Build, mit relativen Pfaden und ohne Zugriff auf fremde Server.
+Aktualisieren:
+
+```bash
+npm run to-science   # testet, baut und ersetzt ../science-and-fun/apps/bau-einen-computer/ komplett
+cd ../science-and-fun
+git add apps/bau-einen-computer && git commit -m "Logic Factory: … (bau-einen-computer <commit>)"
+git push && ./deploy.sh main elmarhepp
+```
+
+Das Repo `science-and-fun` muss dazu neben diesem liegen. Im Commit dort den Commit von hier nennen.
+Der Zurück-Link „← Science & Fun“ und „Datenschutz“ steht in der Kopfzeile und zeigt relativ auf `../../index.html` und `../../datenschutz.html`.

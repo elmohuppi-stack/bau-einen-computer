@@ -60,6 +60,8 @@ button.wide { width: 100%; }
 .hero h1 { font-size: 40px; letter-spacing: -0.02em; }
 .hero h1::before { content: '⏻ '; color: var(--on); }
 .tagline { color: var(--muted); margin: 6px 0 0; font-size: 16px; }
+.legal-links { font-size: 13px; }
+.legal-links a { color: inherit; }
 .progress { text-align: right; }
 .big { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .overview-grid { display: grid; grid-template-columns: 1fr 300px; gap: 24px; align-items: start; }

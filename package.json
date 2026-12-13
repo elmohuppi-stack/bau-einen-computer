@@ -5,7 +5,8 @@
     "test": "vitest run",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "to-science": "bash scripts/to-science.sh"
   },
   "type": "module",
   "private": true,
