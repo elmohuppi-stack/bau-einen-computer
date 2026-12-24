@@ -15,6 +15,7 @@ import { truthTable } from '../engine/validate';
 import { inId, startCircuit } from '../levels/builder';
 import { nandCountOf, runLevel, type LevelReport } from '../levels/check';
 import type { Level } from '../levels/levels';
+import { levelTitleFor } from '../levels/loan';
 import { isSolutionCircuit } from '../levels/solution';
 import { Canvas, type CanvasHandle, type Sel } from './Canvas';
 import { HelpPanel } from './HelpPanel';
@@ -206,6 +207,13 @@ export function Workspace(props: Props) {
     const node = view.circuit.nodes.find((n) => n.id === nodeId);
     const def = node && lib[node.type ?? ''];
     if (!def) return;
+    if (def.loaned) {
+      // Das Innenleben ist die Musterlösung der übersprungenen Aufgabe und bleibt deshalb verborgen.
+      setToast(
+        `${def.name} ist nur geliehen. Baue ihn in der Aufgabe „${levelTitleFor(def.id)}“ selbst, dann kannst du hineinschauen.`,
+      );
+      return;
+    }
     if (def.primitive && !def.circuit) {
       setToast(`${def.name} ist ein elementarer Baustein: ${def.description}`);
       return;
@@ -308,10 +316,12 @@ export function Workspace(props: Props) {
       { key: 'OUT', kind: 'OUTPUT', name: 'Lampe', hint: 'Ausgang der Schaltung (Breite einstellbar)' },
       { key: 'CONST', kind: 'CONST', name: 'Konstante', hint: 'Ein fester Wert, z. B. dauerhaft 1' },
       ...Object.values(lib)
-        .filter((d) => !d.hidden)
+        .filter((d) => !d.hidden && !d.loaned)
         .map(comp),
     ];
   }, [level, lib]);
+
+  const loanedNames = palette.filter((p) => lib[p.type ?? '']?.loaned).map((p) => p.name);
 
   const highlight = useMemo(() => {
     const set = new Set<string>();
@@ -428,9 +438,18 @@ export function Workspace(props: Props) {
               }}
             >
               <span className="part-name">{p.name}</span>
-              {p.type && !lib[p.type]?.primitive && <span className="part-count">{countGates(p.type, lib)}×NAND</span>}
+              {p.type && !lib[p.type]?.primitive && (
+                <span className="part-count">
+                  {lib[p.type]?.loaned ? 'geliehen' : `${countGates(p.type, lib)}×NAND`}
+                </span>
+              )}
             </div>
           ))}
+          {loanedNames.length > 0 && (
+            <p className="muted small">
+              Geliehene Bausteine hast du noch nicht selbst gebaut. Du kannst sie hier trotzdem ganz normal verwenden.
+            </p>
+          )}
 
           {editable && selectedNode && (
             <div className="card inspector">

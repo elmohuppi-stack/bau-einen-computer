@@ -55,7 +55,8 @@ erweitern stattdessen nur den Fortschritt.
 ## Lernpfad und Lernlogik
 
 - **Einstieg über Strom und Relais.** Die ersten Aufgaben (`VCC`, `RELAY`, `RELAY_NC`, `JOIN`) führen Reihen- und Parallelschaltung ein. Das NAND baut man dort aus Relais nach; es ist danach ein Grundbaustein, dessen kanonisches Relais-Innenleben man per Doppelklick sieht (`NAND.circuit`, wird nur beim Hineinschauen zerlegt, simuliert wird direkt).
-- **Aufgabentypen:** Bauen, Reparatur (`start`), Optimieren (`maxNand`), Rätsel (`hideExpected`, versteckter Baustein `MYSTERY`, der nicht als Lösung verwendet werden darf). Zusatzaufgaben (`optional`) blockieren nichts.
+- **Aufgabentypen:** Bauen, Reparatur (`start`), Optimieren (`maxNand`), Rätsel (`hideExpected`, versteckter Baustein `MYSTERY`, der nicht als Lösung verwendet werden darf). `optional` ist nur ein Etikett („Zusatz“).
+- **Freie Reihenfolge:** Alle Aufgaben sind jederzeit offen, die Reihenfolge ist eine Empfehlung. Fehlende Bausteine stellt `levels/loan.ts` aus den Musterlösungen als Leihgabe bereit (`ComponentDef.loaned`): nutzbar, aber nicht einsehbar, nicht in der Freien Werkstatt und nie im Spielstand. Wer den Baustein selbst baut, ersetzt damit die Leihgabe.
 - **Prüfen:** `levels/check.ts` (`runLevel`) = Spezifikation plus NAND-Höchstzahl. Die Wahrheitstabelle zeigt die Ist-Werte erst nach „Schaltung prüfen“.
 - **Hilfe:** `levels/diagnose.ts` benennt konstante Ausgänge, ignorierte Eingänge und verwechselte Gatter. Tiefere Hilfestufen werden erst nach einem Prüfversuch freigeschaltet; bei Rätseln bleiben Sollwerte und Prinzip verborgen.
 - **Musterlösung:** Wer sie lädt, markiert die Aufgabe als „mit Lösung“ (`SaveState.assisted`). Die Markierung verschwindet erst, wenn die Aufgabe nachweislich ohne geladene Lösung bestanden wurde.

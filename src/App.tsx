@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { countGates } from './engine/compile';
-import { PRIMITIVE_DEFS } from './engine/primitives';
 import type { Circuit, Library } from './engine/types';
 import { startCircuit } from './levels/builder';
-import { CHAPTERS, LEVELS, isLevelUnlocked, levelById } from './levels/levels';
+import { CHAPTERS, LEVELS, levelById } from './levels/levels';
+import { withLoans } from './levels/loan';
 import { defFromCircuit, defFromLevel } from './levels/progress';
 import { emptySave, exportSave, importSave, loadSave, writeSave, type SaveState } from './storage/db';
 import { Workspace } from './ui/Workspace';
@@ -62,10 +62,7 @@ export function App() {
     };
   }, []);
 
-  // Primitives gewinnen immer: importierte Spielstände können sie nicht überschreiben.
-  const lib: Library = useMemo(() => ({ ...save?.library, ...PRIMITIVE_DEFS }), [save?.library]);
-
-  const isUnlocked = (i: number) => isLevelUnlocked(i, save?.completed ?? []);
+  const lib: Library = useMemo(() => withLoans(save?.library), [save?.library]);
 
   const persistLevel = useCallback(
     (id: string) => (c: Circuit) => setSave((s) => (s ? { ...s, drafts: { ...s.drafts, [id]: c } } : s)),
@@ -196,6 +193,10 @@ export function App() {
 
         <div className="overview-grid">
           <main className="path">
+            <p className="muted path-hint">
+              Die Reihenfolge ist nur eine Empfehlung: Du kannst jede Aufgabe jederzeit machen. Bausteine, die du noch
+              nicht selbst gebaut hast, bekommst du dort geliehen.
+            </p>
             {CHAPTERS.map((ch, ci) => {
               const levels = LEVELS.filter((l) => l.chapter === ch.id);
               return (
@@ -213,17 +214,14 @@ export function App() {
                   {levels.length > 0 && (
                     <div className="level-cards">
                       {levels.map((l) => {
-                        const i = LEVELS.indexOf(l);
                         const done = save.completed.includes(l.id);
-                        const open = isUnlocked(i);
                         return (
                           <button
                             key={l.id}
-                            className={`level-card ${done ? 'done' : open ? 'open' : 'locked'}`}
-                            disabled={!open}
+                            className={`level-card ${done ? 'done' : 'open'}`}
                             onClick={() => setScreen({ kind: 'level', id: l.id })}
                           >
-                            <span className="lv-status">{done ? '✓' : open ? '▶' : '🔒'}</span>
+                            <span className="lv-status">{done ? '✓' : '▶'}</span>
                             <span className="lv-title">{l.title}</span>
                             {l.tag && (
                               <span className="lv-tag">

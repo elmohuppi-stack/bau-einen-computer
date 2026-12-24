@@ -57,6 +57,8 @@ export interface ComponentDef {
   primitive?: boolean;
   /** Elementarer Baustein mit Zustand (Flip-Flop). */
   sequential?: boolean;
+  /** Leihgabe aus einer noch nicht gelösten Aufgabe (siehe levels/loan.ts): nutzbar, aber nicht einsehbar. */
+  loaned?: boolean;
   /** Nicht in der Freien Werkstatt anbieten (z. B. geheime Bausteine in Rätselaufgaben). */
   hidden?: boolean;
   /** Anschlussnamen auch bei Bausteinen mit wenigen Anschlüssen anzeigen. */

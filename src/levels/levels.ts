@@ -8,7 +8,7 @@ export interface Level {
   title: string;
   /** Kleines Etikett auf der Aufgabenkarte, z. B. "Reparatur". */
   tag?: string;
-  /** Zusatzaufgabe: blockiert die folgenden Aufgaben nicht. */
+  /** Zusatzaufgabe: nur ein Etikett, denn alle Aufgaben sind jederzeit offen. */
   optional?: boolean;
   /** Einführungstext (Absätze). */
   story: string[];
@@ -881,8 +881,3 @@ export const LEVELS: Level[] = [
 ];
 
 export const levelById = (id: string) => LEVELS.find((l) => l.id === id);
-
-/** Eine Aufgabe ist freigeschaltet, wenn alle vorherigen Pflichtaufgaben gelöst sind. */
-export function isLevelUnlocked(index: number, completed: string[]): boolean {
-  return LEVELS.slice(0, index).every((l) => l.optional || completed.includes(l.id));
-}

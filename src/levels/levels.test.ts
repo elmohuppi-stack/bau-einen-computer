@@ -6,7 +6,8 @@ import type { Circuit, ComponentDef, Library } from '../engine/types';
 import { runSpec } from '../engine/validate';
 import { runLevel } from './check';
 import { diagnose } from './diagnose';
-import { LEVELS, isLevelUnlocked } from './levels';
+import { LEVELS } from './levels';
+import { withLoans } from './loan';
 import { defFromLevel } from './progress';
 
 describe('Lernpfad', () => {
@@ -134,13 +135,26 @@ describe('Lernpfad', () => {
     }
   });
 
-  it('Zusatzaufgaben blockieren die Freischaltung nicht', () => {
-    const idx = LEVELS.findIndex((l) => l.id === 'add16');
-    const required = LEVELS.slice(0, idx)
-      .filter((l) => !l.optional)
-      .map((l) => l.id);
-    expect(isLevelUnlocked(idx, required)).toBe(true);
-    expect(isLevelUnlocked(idx, required.slice(0, -1))).toBe(false);
+  it('jede Aufgabe ist ohne vorherige Aufgaben lösbar: fehlende Bausteine sind geliehen', () => {
+    const lib = withLoans();
+    for (const level of LEVELS) {
+      for (const id of level.palette) if (id !== 'CONST') expect(lib[id], `${level.id}: ${id}`).toBeDefined();
+      const report = runLevel(level.solution, lib, level);
+      expect(report.problems, level.id).toEqual([]);
+      expect(report.passed, level.id).toBe(true);
+    }
+  });
+
+  it('eigene Bausteine ersetzen die Leihgabe, Grundbausteine lassen sich nicht überschreiben', () => {
+    const xor = LEVELS.find((l) => l.id === 'xor')!;
+    // Ein eigenes XOR aus 4 statt 6 NAND, damit es sich von der Leihgabe unterscheidet.
+    const own = defFromLevel(xor, LEVELS.find((l) => l.id === 'xor4')!.solution);
+    const lib = withLoans({ XOR: own, NAND: own });
+    expect(lib.XOR).toBe(own);
+    expect(lib.NAND).toBe(PRIMITIVE_DEFS.NAND);
+    expect(lib.AND.loaned).toBe(true);
+    // Ein geliehener Halbaddierer rechnet mit dem eigenen XOR: 4 (XOR) + 2 (AND) NAND.
+    expect(countGates('HA', lib)).toBe(6);
   });
 
   it('eine falsche Schaltung fällt durch', () => {

@@ -172,6 +172,9 @@ button.wide {
   position: sticky;
   top: 20px;
 }
+.path-hint {
+  margin: 0 0 18px;
+}
 .chapter {
   position: relative;
   padding: 0 0 22px 0;
