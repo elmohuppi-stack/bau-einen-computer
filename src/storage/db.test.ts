@@ -184,6 +184,32 @@ describe('Spielstand-Migration und -Validierung', () => {
     expect(loaded.warnings.join(' ')).toContain('Notfallkopie');
   });
 
+  /** Stellt IndexedDB (nur lesend) und die Notfallkopie mit festen Inhalten bereit. */
+  const stubStores = (idbValue: unknown, mirrorValue: unknown) => {
+    const request = (result: unknown) => {
+      const req = { result, onsuccess: null as (() => void) | null };
+      queueMicrotask(() => req.onsuccess?.());
+      return req;
+    };
+    const db = { transaction: () => ({ objectStore: () => ({ get: () => request(idbValue) }) }), close: () => {} };
+    vi.stubGlobal('indexedDB', { open: () => request(db) });
+    vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(mirrorValue) });
+  };
+
+  it('nimmt beim Laden den neueren Stand und warnt nicht, wenn das die Notfallkopie ist', async () => {
+    const older = { ...emptySave(), completed: ['light'], savedAt: 1 };
+    const newer = { ...emptySave(), completed: ['light', 'series'], savedAt: 2 };
+    stubStores(older, newer);
+    expect(await loadSave()).toEqual({ state: newer, warnings: [] });
+    stubStores(newer, older);
+    expect(await loadSave()).toEqual({ state: newer, warnings: [] });
+  });
+
+  it('meldet Schäden in der neueren Notfallkopie weiterhin', async () => {
+    stubStores({ ...emptySave(), savedAt: 1 }, { ...emptySave(), drafts: { light: {} }, savedAt: 2 });
+    expect((await loadSave()).warnings.join(' ')).toContain('Zwischenstand zu „light“');
+  });
+
   it('meldet einen Fehlschlag, wenn weder IndexedDB noch Notfallkopie schreiben', async () => {
     vi.stubGlobal('localStorage', {
       getItem: () => null,

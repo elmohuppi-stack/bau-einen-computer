@@ -324,14 +324,9 @@ export async function loadSave(): Promise<SaveLoadResult> {
   const idb = idbHadValue ? migrateWithWarnings(idbValue) : null;
   const mirror = migrateWithWarnings(readMirror());
   if (idb && mirror) {
-    // Beim Schließen kann IndexedDB hinter der synchronen Notfallkopie zurückliegen.
-    if ((mirror.state.savedAt ?? 0) > (idb.state.savedAt ?? 0)) {
-      return {
-        state: mirror.state,
-        warnings: ['Die Notfallkopie war neuer als der IndexedDB-Spielstand.', ...mirror.warnings],
-      };
-    }
-    return idb;
+    // Beim Schließen liegt IndexedDB regelmäßig hinter der synchronen Notfallkopie zurück. Das ist der
+    // Normalfall und kein Datenverlust, deshalb ohne Warnung.
+    return (mirror.state.savedAt ?? 0) > (idb.state.savedAt ?? 0) ? mirror : idb;
   }
   if (idb) return idb;
   const warnings: string[] = [];
