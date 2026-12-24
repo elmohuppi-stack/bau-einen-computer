@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [master]
   pull_request:
 
 jobs:
@@ -14,7 +14,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      # npm 10 (bei Node 22 dabei) lehnt die Lock-Datei wegen der TypeScript-Aliase fälschlich ab.
+      - run: npx -y npm@11 ci
       - name: Lint
         run: npm run lint
       - name: Typecheck
