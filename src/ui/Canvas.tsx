@@ -1,7 +1,17 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { pinKey } from '../engine/compile';
 import { formatValue } from '../engine/format';
-import { nodeSize, pinPos, pinWidth } from '../engine/layout';
+import {
+  movePin,
+  nearestPin,
+  nodeAt,
+  nodeSize,
+  pinCounts,
+  pinPos,
+  pinUnderPointer,
+  pinWidth,
+  type PinHit,
+} from '../engine/layout';
 import { NodeView } from './NodeView';
 import { newId, type Circuit, type CNode, type Library, type NodeKind, type Wire } from '../engine/types';
 
@@ -66,7 +76,11 @@ export type Sel = { type: 'node' | 'wire'; id: string } | null;
 type Drag =
   | { mode: 'pan'; sx: number; sy: number; vx: number; vy: number; moved: boolean }
   | { mode: 'node'; id: string; dx: number; dy: number; sx: number; sy: number; moved: boolean }
-  | { mode: 'wire'; node: string; pin: number; dir: 'i' | 'o' };
+  | { mode: 'wire'; from: PinHit; sx: number; sy: number; moved: boolean }
+  | { mode: 'arrange'; from: PinHit; moved: boolean };
+
+/** Fangweite in Bildschirm-Pixeln: Ein Finger trifft gröber als eine Maus und verdeckt das Ziel. */
+const REACH = { mouse: 22, touch: 36 };
 
 const GRID = 10;
 const snap = (v: number) => Math.round(v / GRID) * GRID;
@@ -81,12 +95,19 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const svgRef = useRef<SVGSVGElement>(null);
   const [view, setView] = useState({ x: 0, y: 0, k: 1 });
   const [sel, setSelState] = useState<Sel>(null);
+  /** Bauteil, dessen Anschlüsse gerade umsortiert werden. */
+  const [arranging, setArranging] = useState<string | null>(null);
   const setSel = useCallback((s: Sel) => {
     setSelState(s);
+    setArranging((id) => (s?.type === 'node' && s.id === id ? id : null));
     latestRef.current.onSelect?.(s);
   }, []);
   const [temp, setTemp] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
   const drag = useRef<Drag | null>(null);
+  /** Angetippter Anschluss, der auf sein Gegenstück wartet. */
+  const [armed, setArmed] = useState<PinHit | null>(null);
+  /** Anschluss, an dem die gezogene Leitung beim Loslassen landet. */
+  const [target, setTarget] = useState<PinHit | null>(null);
   const [place, setPlace] = useState<Placing | null>(null);
   const lastClick = useRef<{ id: string; t: number } | null>(null);
   const latestRef = useRef(props);
@@ -126,7 +147,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       y1 = Math.max(y1, n.y + s.h);
     }
     const pad = 50;
-    const k = Math.min(1.4, Math.max(0.55, Math.min(W / (x1 - x0 + pad * 2), H / (y1 - y0 + pad * 2))));
+    const k = Math.min(1.4, Math.max(W < 600 ? 0.4 : 0.55, Math.min(W / (x1 - x0 + pad * 2), H / (y1 - y0 + pad * 2))));
     setView({
       k,
       x: Math.max(20 - x0 * k, (W - (x1 - x0) * k) / 2 - x0 * k),
@@ -253,13 +274,80 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     drag.current = { mode: 'node', id: n.id, dx: p.x - n.x, dy: p.y - n.y, sx: e.clientX, sy: e.clientY, moved: false };
   };
 
-  const onPinDown = (e: React.PointerEvent, n: CNode, dir: 'i' | 'o', pin: number) => {
-    if (e.button !== 0 || readonly) return;
+  const reachOf = (e: React.PointerEvent) =>
+    (e.pointerType === 'mouse' ? REACH.mouse : REACH.touch) / viewRef.current.k;
+
+  /**
+   * Wohin führt die Leitung von `from`, wenn man an dieser Stelle loslässt? Der nächste passende
+   * Anschluss in Fangweite, sonst der nächste des Bauteils darunter (freie Eingänge zuerst).
+   */
+  const findTarget = (from: PinHit, e: React.PointerEvent): PinHit | undefined => {
+    const { circuit: c } = latestRef.current;
+    const p = toWorld(e.clientX, e.clientY);
+    const fits = (h: PinHit) => h.dir !== from.dir && h.node !== from.node;
+    // Rückkopplung aufs eigene Bauteil bleibt möglich, aber nur, wenn man den Anschluss selbst trifft.
+    const exact = nearestPin(c.nodes, lib, p.x, p.y, reachOf(e), (h) => h.dir !== from.dir);
+    if (exact) return exact;
+    const under = nodeAt(c.nodes, lib, p.x, p.y);
+    if (!under) return undefined;
+    const free = (h: PinHit) => h.dir === 'o' || !c.wires.some((w) => w.to.node === h.node && w.to.pin === h.pin);
+    return (
+      nearestPin([under], lib, p.x, p.y, Infinity, (h) => fits(h) && free(h)) ??
+      nearestPin([under], lib, p.x, p.y, Infinity, fits)
+    );
+  };
+
+  const connect = (a: PinHit, b: PinHit) => {
+    const from = a.dir === 'o' ? { node: a.node, pin: a.pin } : { node: b.node, pin: b.pin };
+    const to = a.dir === 'o' ? { node: b.node, pin: b.pin } : { node: a.node, pin: a.pin };
+    const { circuit: c, onChange } = latestRef.current;
+    // Ein Eingang kann nur von einer Leitung gespeist werden: alte Leitung ersetzen.
+    const wires = c.wires.filter((w) => !(w.to.node === to.node && w.to.pin === to.pin));
+    const wire: Wire = { id: newId('w'), from, to };
+    onChange({ ...c, wires: [...wires, wire] }, true);
+  };
+
+  /** Läuft vor den Knoten (Capture-Phase): Ein Anschluss in der Nähe hat Vorrang. */
+  const onPinCapture = (e: React.PointerEvent) => {
+    if (e.button !== 0 || readonly || !e.isPrimary) return;
+    if ((e.target as Element).closest('.bus-step')) return;
+    const { circuit: c } = latestRef.current;
+    const p = toWorld(e.clientX, e.clientY);
+    const hit = pinUnderPointer(c.nodes, lib, p.x, p.y, reachOf(e));
+
+    const sorting = c.nodes.find((n) => n.id === arranging);
+    const grabbed = sorting && nearestPin([sorting], lib, p.x, p.y, reachOf(e));
+    if (grabbed) {
+      e.stopPropagation();
+      capture(e);
+      drag.current = { mode: 'arrange', from: grabbed, moved: false };
+      setTarget(grabbed);
+      return;
+    }
+
+    if (armed && c.nodes.some((n) => n.id === armed.node)) {
+      const other = hit ?? (nodeAt(c.nodes, lib, p.x, p.y) ? findTarget(armed, e) : undefined);
+      if (other && other.dir !== armed.dir) {
+        e.stopPropagation();
+        connect(armed, other);
+        setArmed(null);
+        return;
+      }
+      // Derselbe Anschluss hebt die Auswahl auf, ein anderer derselben Seite übernimmt sie.
+      if (hit && hit.node === armed.node && hit.pin === armed.pin && hit.dir === armed.dir) {
+        e.stopPropagation();
+        setArmed(null);
+        return;
+      }
+    }
+
+    if (!hit) return;
     e.stopPropagation();
     capture(e);
-    const p = pinPos(n, lib, dir, pin);
-    drag.current = { mode: 'wire', node: n.id, pin, dir };
-    setTemp({ x1: p.x, y1: p.y, x2: p.x, y2: p.y });
+    setArmed(null);
+    setSel(null);
+    drag.current = { mode: 'wire', from: hit, sx: e.clientX, sy: e.clientY, moved: false };
+    setTemp({ x1: hit.x, y1: hit.y, x2: hit.x, y2: hit.y });
   };
 
   const onMove = (e: React.PointerEvent) => {
@@ -278,9 +366,29 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       const x = snap(p.x - d.dx);
       const y = snap(p.y - d.dy);
       onChange({ ...c, nodes: c.nodes.map((n) => (n.id === d.id ? { ...n, x, y } : n)) }, first);
-    } else {
+    } else if (d.mode === 'arrange') {
+      const { circuit: c, onChange } = latestRef.current;
+      const node = c.nodes.find((n) => n.id === d.from.node);
+      if (!node) return;
       const p = toWorld(e.clientX, e.clientY);
-      setTemp((t) => (t ? { ...t, x2: p.x, y2: p.y } : t));
+      const next = movePin(node, lib, d.from.dir, d.from.pin, p.y);
+      if (next === node) return;
+      onChange({ ...c, nodes: c.nodes.map((n) => (n.id === next.id ? next : n)) }, !d.moved);
+      d.moved = true;
+      setTarget({ ...d.from, ...pinPos(next, lib, d.from.dir, d.from.pin) });
+    } else {
+      // Ein Antippen mit leicht wackelndem Finger ist noch kein Ziehen.
+      if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 8) return;
+      d.moved = true;
+      const hit = findTarget(d.from, e);
+      const p = hit ?? toWorld(e.clientX, e.clientY);
+      setTarget(hit ?? null);
+      // Gezogen wird immer von links nach rechts gezeichnet, auch wenn man am Eingang beginnt.
+      setTemp(
+        d.from.dir === 'o'
+          ? { x1: d.from.x, y1: d.from.y, x2: p.x, y2: p.y }
+          : { x1: p.x, y1: p.y, x2: d.from.x, y2: d.from.y },
+      );
     }
   };
 
@@ -306,23 +414,24 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
           else if (n.kind === 'INPUT' && (n.width ?? 1) > 1 && !readonly) latestRef.current.onPromptInput(n.id);
         }
       }
+    } else if (d.mode === 'arrange') {
+      setTarget(null);
     } else {
       setTemp(null);
-      const el = document.elementFromPoint(e.clientX, e.clientY) as SVGElement | null;
-      const pinEl = el?.closest('[data-pin]') as SVGElement | null;
-      if (!pinEl) return;
-      const node = pinEl.dataset.node!;
-      const dir = pinEl.dataset.dir as 'i' | 'o';
-      const pin = Number(pinEl.dataset.idx);
-      if (dir === d.dir) return;
-      const from = d.dir === 'o' ? { node: d.node, pin: d.pin } : { node, pin };
-      const to = d.dir === 'o' ? { node, pin } : { node: d.node, pin: d.pin };
-      const { circuit: c, onChange } = latestRef.current;
-      // Ein Eingang kann nur von einer Leitung gespeist werden: alte Leitung ersetzen.
-      const wires = c.wires.filter((w) => !(w.to.node === to.node && w.to.pin === to.pin));
-      const wire: Wire = { id: newId('w'), from, to };
-      onChange({ ...c, wires: [...wires, wire] }, true);
+      setTarget(null);
+      if (!d.moved) {
+        setArmed(d.from);
+        return;
+      }
+      const hit = findTarget(d.from, e);
+      if (hit) connect(d.from, hit);
     }
+  };
+
+  const onCancel = () => {
+    drag.current = null;
+    setTemp(null);
+    setTarget(null);
   };
 
   // --- Bauteil aus der Leiste auf das Brett ziehen ---
@@ -373,14 +482,41 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const val = (node: string, dir: 'i' | 'o', pin: number) => valueOf(pinKey(path, node, dir, pin));
   const nodeById = new Map(circuit.nodes.map((n) => [n.id, n]));
 
+  const selectedNode = sel?.type === 'node' ? nodeById.get(sel.id) : undefined;
+  const sortable =
+    !readonly &&
+    selectedNode?.kind === 'COMP' &&
+    Math.max(pinCounts(selectedNode, lib).ins, pinCounts(selectedNode, lib).outs) > 1;
+  const isArranging = sortable && arranging === selectedNode?.id;
+
+  const pinName = (h: PinHit) => {
+    const n = nodeById.get(h.node);
+    if (!n) return '';
+    if (n.kind !== 'COMP') return n.label ?? 'Konstante';
+    const def = lib[n.type ?? ''];
+    const port = (h.dir === 'i' ? def?.inputs : def?.outputs)?.[h.pin];
+    return `${def?.name ?? '?'} · ${h.dir === 'i' ? 'Eingang' : 'Ausgang'} ${port?.name ?? ''}`;
+  };
+  // Eine Markierung für einen Anschluss, den es nicht mehr gibt (gelöscht, andere Ebene), verschwindet.
+  const marked = [armed, target].filter((h): h is PinHit => !!h && !readonly && nodeById.has(h.node));
+  const hint = isArranging
+    ? 'Anschlüsse nach oben oder unten ziehen'
+    : target
+      ? `→ ${pinName(target)}`
+      : marked.length
+        ? `${pinName(marked[0])} gewählt – tippe das Gegenstück an`
+        : null;
+
   return (
     <div className="canvas-wrap">
       <svg
         ref={svgRef}
         className={`canvas ${signalView ? 'signal-view' : ''}`}
+        onPointerDownCapture={onPinCapture}
         onPointerDown={onBgDown}
         onPointerMove={onMove}
         onPointerUp={onUp}
+        onPointerCancel={onCancel}
       >
         <defs>
           <pattern
@@ -467,14 +603,30 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
               highlight={highlight.has(n.id)}
               readonly={readonly}
               onNodeDown={onNodeDown}
-              onPinDown={onPinDown}
               onStepInput={(id, delta) => latestRef.current.onToggleInput(id, delta)}
             />
           ))}
+          {marked.map((h, i) => {
+            const n = nodeById.get(h.node)!;
+            if (h.pin >= pinCounts(n, lib)[h.dir === 'i' ? 'ins' : 'outs']) return null;
+            const p = pinPos(n, lib, h.dir, h.pin);
+            return <circle key={i} cx={p.x} cy={p.y} r={15} className="pin-mark" />;
+          })}
         </g>
       </svg>
+      {hint && <div className="canvas-hint">{hint}</div>}
       {place?.moved && <PlaceGhost place={place} lib={lib} k={view.k} />}
       <div className="canvas-tools">
+        {sortable && (
+          <button
+            className={`delete ${isArranging ? 'active' : ''}`}
+            aria-pressed={isArranging}
+            onClick={() => setArranging(isArranging ? null : selectedNode!.id)}
+            title="Anschlüsse dieses Bauteils umsortieren"
+          >
+            {isArranging ? 'Fertig' : '⇅ Anschlüsse'}
+          </button>
+        )}
         {!readonly && (
           <button className="delete" onClick={deleteSelection} disabled={!deletable} title="Auswahl löschen (Entf)">
             Löschen

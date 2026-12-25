@@ -1058,3 +1058,71 @@ button.pressed {
 .topbar h1 {
   white-space: nowrap;
 }
+
+/* Anschlüsse treffen und umsortieren */
+.pin-mark {
+  fill: color-mix(in srgb, var(--accent) 18%, transparent);
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  pointer-events: none;
+}
+.canvas-hint {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 92%;
+  padding: 5px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--panel-2);
+  font-size: 13px;
+  text-align: center;
+  pointer-events: none;
+}
+.canvas-tools button.delete.active {
+  border-color: var(--accent);
+}
+.wire-hit {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 18px;
+}
+@media (pointer: coarse) {
+  .wire-hit {
+    stroke-width: 28px;
+  }
+  .canvas-tools button {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* Handy hochkant: Bauteile als Leiste oben, die Zeichenfläche bekommt die ganze Breite. */
+@media (max-width: 600px) {
+  .main {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  .topbar {
+    gap: 6px;
+    padding: 6px 8px;
+  }
+  .palette {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    max-height: 22vh;
+    padding: 6px 8px;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+  .palette h3,
+  .palette-help,
+  .palette > .small {
+    display: none;
+  }
+  .side {
+    max-height: 32vh;
+  }
+}

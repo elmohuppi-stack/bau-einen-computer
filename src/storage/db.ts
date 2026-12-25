@@ -122,6 +122,11 @@ function normalizeCircuit(raw: unknown, label: string, warnings: string[]): Circ
     if (typeof item.type === 'string') node.type = item.type;
     if (typeof item.label === 'string') node.label = item.label;
     if (item.fixed === true) node.fixed = true;
+    const order = item.pinOrder as { i?: unknown; o?: unknown } | undefined;
+    if (order && typeof order === 'object') {
+      const slots = (v: unknown) => (Array.isArray(v) && v.length <= 64 && v.every(Number.isInteger) ? v : undefined);
+      node.pinOrder = { i: slots(order.i), o: slots(order.o) };
+    }
     if (isNumber(item.width)) node.width = width;
     if (isNumber(item.value)) node.value = item.value & maskOf(width);
     nodes.push(node);

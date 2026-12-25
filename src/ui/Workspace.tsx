@@ -631,7 +631,11 @@ export function Workspace(props: Props) {
               <b>Ziehen</b> oder <b>klicken</b> fügt Bauteile hinzu.
             </p>
             <p>
-              Leitung: vom Ausgang (rechts) zum Eingang (links) ziehen. Dicke Leitungen sind Busse mit mehreren Bit.
+              Leitung: von einem Anschluss zum anderen ziehen, oder beide nacheinander antippen. Ungefähr treffen
+              reicht. Dicke Leitungen sind Busse mit mehreren Bit.
+            </p>
+            <p>
+              Anschlüsse umsortieren: Baustein antippen, dann <b>⇅ Anschlüsse</b>.
             </p>
             <p>
               <b>Entf</b> oder der Knopf <b>Löschen</b> entfernt die Auswahl.
