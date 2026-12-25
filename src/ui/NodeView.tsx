@@ -16,7 +16,6 @@ interface Props {
   /** Vorschau beim Ziehen aus der Bauteilleiste: ohne Interaktion. */
   ghost?: boolean;
   onNodeDown?: (e: React.PointerEvent, n: CNode) => void;
-  onPinDown?: (e: React.PointerEvent, n: CNode, dir: 'i' | 'o', pin: number) => void;
   /** Bus-Schalter: −/+ direkt am Knoten bedienen. */
   onStepInput?: (id: string, delta: number) => void;
 }
@@ -35,7 +34,6 @@ export function NodeView({
   readonly,
   ghost,
   onNodeDown,
-  onPinDown,
   onStepInput,
 }: Props) {
   const { w, h } = nodeSize(n, lib);
@@ -50,17 +48,7 @@ export function NodeView({
     const width = pinWidth(n, lib, dir, i);
     return (
       <g key={`${dir}${i}`}>
-        <circle
-          cx={p.x}
-          cy={p.y}
-          r={width > 1 ? 7 : 6}
-          className={`pin ${cls(v)} ${width > 1 ? 'bus' : ''}`}
-          data-pin={ghost ? undefined : true}
-          data-node={n.id}
-          data-dir={dir}
-          data-idx={i}
-          onPointerDown={(e) => onPinDown?.(e, n, dir, i)}
-        >
+        <circle cx={p.x} cy={p.y} r={width > 1 ? 7 : 6} className={`pin ${cls(v)} ${width > 1 ? 'bus' : ''}`}>
           {!ghost && width > 1 && <title>{width} Bit</title>}
         </circle>
         {signalView && v !== undefined && (
@@ -105,11 +93,11 @@ export function NodeView({
         </text>
         {width > 1 ? (
           <>
-            <text x={n.x + w - 52} y={n.y + h / 2 + 6} className="bus-minus" textAnchor="middle" pointerEvents="none">
+            <text x={n.x + w - 62} y={n.y + h / 2 + 6} className="bus-minus" textAnchor="middle" pointerEvents="none">
               −
             </text>
             <text
-              x={n.x + w - 30}
+              x={n.x + w - 40}
               y={n.y + h / 2 + 5}
               className={`bus-value ${cls(v)}`}
               textAnchor="middle"
@@ -117,13 +105,13 @@ export function NodeView({
             >
               {formatValue(v ?? 0, width, signed)}
             </text>
-            <text x={n.x + w - 10} y={n.y + h / 2 + 6} className="bus-minus" textAnchor="middle" pointerEvents="none">
+            <text x={n.x + w - 20} y={n.y + h / 2 + 6} className="bus-minus" textAnchor="middle" pointerEvents="none">
               +
             </text>
             {!readonly && (
               <>
                 <rect
-                  x={n.x + w - 64}
+                  x={n.x + w - 74}
                   y={n.y + 6}
                   width={24}
                   height={h - 12}
@@ -134,7 +122,7 @@ export function NodeView({
                   }}
                 />
                 <rect
-                  x={n.x + w - 22}
+                  x={n.x + w - 32}
                   y={n.y + 6}
                   width={22}
                   height={h - 12}

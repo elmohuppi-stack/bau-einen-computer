@@ -28,6 +28,8 @@ export interface CNode {
   width?: number;
   /** Wert einer Konstante. */
   value?: number;
+  /** Nur Darstellung: Platz (von oben) je Anschluss, wenn der Spieler sie umsortiert hat. */
+  pinOrder?: { i?: number[]; o?: number[] };
 }
 
 export interface PinRef {
