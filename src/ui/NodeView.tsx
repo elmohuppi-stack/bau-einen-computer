@@ -1,3 +1,4 @@
+import { portLabel, t } from '../i18n';
 import { formatValue } from '../engine/format';
 import { nodeSize, pinCounts, pinPos, pinWidth } from '../engine/layout';
 import type { CNode, Library } from '../engine/types';
@@ -81,15 +82,15 @@ export function NodeView({
           {!ghost && (
             <title>
               {readonly
-                ? n.label
+                ? portLabel(n.label ?? '')
                 : width > 1
-                  ? '−/+ klicken, Doppelklick: Wert eingeben'
-                  : 'Klicken zum Umschalten, ziehen zum Verschieben'}
+                  ? t('−/+ klicken, Doppelklick: Wert eingeben', 'Click −/+, double-click to enter a value')
+                  : t('Klicken zum Umschalten, ziehen zum Verschieben', 'Click to toggle, drag to move')}
             </title>
           )}
         </rect>
         <text x={n.x + 12} y={n.y + h / 2 + 5} className="node-label">
-          {n.label}
+          {portLabel(n.label ?? '')}
         </text>
         {width > 1 ? (
           <>
@@ -161,7 +162,7 @@ export function NodeView({
         {width > 1 ? (
           <>
             <text x={n.x + 12} y={n.y + h / 2 + 5} className="node-label" pointerEvents="none">
-              {n.label}
+              {portLabel(n.label ?? '')}
             </text>
             <text
               x={n.x + w - 14}
@@ -184,7 +185,7 @@ export function NodeView({
               pointerEvents="none"
             />
             <text x={n.x + 40} y={n.y + h / 2 + 5} className="node-label" pointerEvents="none">
-              {n.label}
+              {portLabel(n.label ?? '')}
             </text>
           </>
         )}
@@ -196,7 +197,11 @@ export function NodeView({
     return (
       <g className={common}>
         <rect x={n.x} y={n.y} width={w} height={h} rx={6} className="node-body" onPointerDown={down}>
-          {!ghost && <title>Konstante – Wert und Breite stellst du links ein</title>}
+          {!ghost && (
+            <title>
+              {t('Konstante – Wert und Breite stellst du links ein', 'Constant – set value and width on the left')}
+            </title>
+          )}
         </rect>
         <text x={n.x + w / 2 - 4} y={n.y + h / 2 + 5} textAnchor="middle" className="node-title" pointerEvents="none">
           {formatValue(n.value ?? 0, width, signed)}
@@ -209,7 +214,13 @@ export function NodeView({
   return (
     <g className={`${common} ${def ? '' : 'missing'} ${def?.primitive ? 'primitive' : ''}`}>
       <rect x={n.x} y={n.y} width={w} height={h} rx={6} className="node-body" onPointerDown={down}>
-        {!ghost && <title>{def ? `${def.name} – Doppelklick zum Hineinschauen` : 'Unbekannter Baustein'}</title>}
+        {!ghost && (
+          <title>
+            {def
+              ? t(`${def.name} – Doppelklick zum Hineinschauen`, `${def.name} – double-click to look inside`)
+              : t('Unbekannter Baustein', 'Unknown part')}
+          </title>
+        )}
       </rect>
       <text x={n.x + w / 2} y={n.y + h / 2 + 5} textAnchor="middle" className="node-title" pointerEvents="none">
         {title}
@@ -220,7 +231,7 @@ export function NodeView({
             const pp = pinPos(n, lib, 'i', i);
             return (
               <text key={`li${i}`} x={pp.x + 9} y={pp.y + 3.5} className="pin-label" pointerEvents="none">
-                {p.name}
+                {portLabel(p.name)}
               </text>
             );
           })}
@@ -235,7 +246,7 @@ export function NodeView({
                 className="pin-label"
                 pointerEvents="none"
               >
-                {p.name}
+                {portLabel(p.name)}
               </text>
             );
           })}

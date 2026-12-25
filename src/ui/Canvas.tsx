@@ -1,3 +1,4 @@
+import { portLabel, t } from '../i18n';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { pinKey } from '../engine/compile';
 import { formatValue } from '../engine/format';
@@ -492,19 +493,22 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const pinName = (h: PinHit) => {
     const n = nodeById.get(h.node);
     if (!n) return '';
-    if (n.kind !== 'COMP') return n.label ?? 'Konstante';
+    if (n.kind !== 'COMP') return n.label ? portLabel(n.label) : t('Konstante', 'Constant');
     const def = lib[n.type ?? ''];
     const port = (h.dir === 'i' ? def?.inputs : def?.outputs)?.[h.pin];
-    return `${def?.name ?? '?'} · ${h.dir === 'i' ? 'Eingang' : 'Ausgang'} ${port?.name ?? ''}`;
+    return `${def?.name ?? '?'} · ${h.dir === 'i' ? t('Eingang', 'input') : t('Ausgang', 'output')} ${portLabel(port?.name ?? '')}`;
   };
   // Eine Markierung für einen Anschluss, den es nicht mehr gibt (gelöscht, andere Ebene), verschwindet.
   const marked = [armed, target].filter((h): h is PinHit => !!h && !readonly && nodeById.has(h.node));
   const hint = isArranging
-    ? 'Anschlüsse nach oben oder unten ziehen'
+    ? t('Anschlüsse nach oben oder unten ziehen', 'Drag terminals up or down')
     : target
       ? `→ ${pinName(target)}`
       : marked.length
-        ? `${pinName(marked[0])} gewählt – tippe das Gegenstück an`
+        ? t(
+            `${pinName(marked[0])} gewählt – tippe das Gegenstück an`,
+            `${pinName(marked[0])} selected – tap the other end`,
+          )
         : null;
 
   return (
@@ -622,23 +626,34 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
             className={`delete ${isArranging ? 'active' : ''}`}
             aria-pressed={isArranging}
             onClick={() => setArranging(isArranging ? null : selectedNode!.id)}
-            title="Anschlüsse dieses Bauteils umsortieren"
+            title={t('Anschlüsse dieses Bauteils umsortieren', 'Reorder the terminals of this part')}
           >
-            {isArranging ? 'Fertig' : '⇅ Anschlüsse'}
+            {isArranging ? t('Fertig', 'Done') : t('⇅ Anschlüsse', '⇅ Terminals')}
           </button>
         )}
         {!readonly && (
-          <button className="delete" onClick={deleteSelection} disabled={!deletable} title="Auswahl löschen (Entf)">
-            Löschen
+          <button
+            className="delete"
+            onClick={deleteSelection}
+            disabled={!deletable}
+            title={t('Auswahl löschen (Entf)', 'Delete selection (Del)')}
+          >
+            {t('Löschen', 'Delete')}
           </button>
         )}
-        <button onClick={() => setView((v) => ({ ...v, k: Math.min(3, v.k * 1.2) }))} title="Vergrößern">
+        <button
+          onClick={() => setView((v) => ({ ...v, k: Math.min(3, v.k * 1.2) }))}
+          title={t('Vergrößern', 'Zoom in')}
+        >
           +
         </button>
-        <button onClick={() => setView((v) => ({ ...v, k: Math.max(0.2, v.k / 1.2) }))} title="Verkleinern">
+        <button
+          onClick={() => setView((v) => ({ ...v, k: Math.max(0.2, v.k / 1.2) }))}
+          title={t('Verkleinern', 'Zoom out')}
+        >
           −
         </button>
-        <button onClick={fit} title="Alles anzeigen">
+        <button onClick={fit} title={t('Alles anzeigen', 'Show everything')}>
           ⤢
         </button>
       </div>

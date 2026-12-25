@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 interface Row {
   inputs: number[];
   expected?: (number | null)[];
@@ -27,7 +28,14 @@ export function TruthTable({ inputs, outputs, rows, current, onPick, showActual,
   const markWrong = showActual && !hideExpected;
   const hasStatus = hasExpected && showActual;
   if (inputs.length === 0 && outputs.length === 0) {
-    return <p className="muted small">Füge Schalter und Lampen hinzu, um eine Wahrheitstabelle zu erhalten.</p>;
+    return (
+      <p className="muted small">
+        {t(
+          'Füge Schalter und Lampen hinzu, um eine Wahrheitstabelle zu erhalten.',
+          'Add switches and lamps to get a truth table.',
+        )}
+      </p>
+    );
   }
   return (
     <div className="truth-scroll">
@@ -35,16 +43,16 @@ export function TruthTable({ inputs, outputs, rows, current, onPick, showActual,
         <thead>
           <tr>
             <th colSpan={inputs.length} className="grp">
-              Eingänge
+              {t('Eingänge', 'Inputs')}
             </th>
             {hasExpected && (
               <th colSpan={outputs.length} className="grp">
-                Soll
+                {t('Soll', 'Expected')}
               </th>
             )}
             {hasActual && (
               <th colSpan={outputs.length} className="grp">
-                {hasExpected ? 'Ist' : 'Ausgänge'}
+                {hasExpected ? t('Ist', 'Actual') : t('Ausgänge', 'Outputs')}
               </th>
             )}
             {hasStatus && <th />}
@@ -66,7 +74,7 @@ export function TruthTable({ inputs, outputs, rows, current, onPick, showActual,
                 key={ri}
                 className={`${isCurrent ? 'current' : ''} ${markWrong && r.ok === false ? 'bad' : ''}`}
                 onClick={() => onPick(r.inputs)}
-                title="Klicken, um die Schalter so einzustellen"
+                title={t('Klicken, um die Schalter so einzustellen', 'Click to set the switches like this')}
               >
                 {r.inputs.map((v, i) => (
                   <td key={`i${i}`} className={`bit b${v === 0 ? 0 : 1}`}>

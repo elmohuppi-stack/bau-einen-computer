@@ -1,6 +1,7 @@
 import { PRIMITIVE_DEFS } from '../engine/primitives';
 import type { Library } from '../engine/types';
 import { LEVELS } from './levels';
+import { localizeLevel } from './localize';
 import { defFromLevel } from './progress';
 
 /**
@@ -19,5 +20,7 @@ const LOANED_DEFS: Library = Object.fromEntries(
 export const withLoans = (own: Library = {}): Library => ({ ...LOANED_DEFS, ...own, ...PRIMITIVE_DEFS });
 
 /** Titel der Aufgabe, in der man den Baustein selbst baut. */
-export const levelTitleFor = (componentId: string): string | undefined =>
-  LEVELS.find((l) => l.produces?.id === componentId)?.title;
+export const levelTitleFor = (componentId: string): string | undefined => {
+  const level = LEVELS.find((l) => l.produces?.id === componentId);
+  return level && localizeLevel(level).title;
+};

@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { compile, failedCompiled, type Compiled } from '../engine/compile';
 import type { Circuit, Library } from '../engine/types';
 import { errorMessage, runSpec, type TestReport } from '../engine/validate';
@@ -51,7 +52,9 @@ export function runLevel(circuit: Circuit, lib: Library, level: Level, compiled?
   try {
     c = compiled ?? compile(circuit, lib);
   } catch (e) {
-    c = failedCompiled(`Die Schaltung konnte nicht übersetzt werden: ${errorMessage(e)}`);
+    c = failedCompiled(
+      t('Die Schaltung konnte nicht übersetzt werden', 'The circuit could not be compiled') + `: ${errorMessage(e)}`,
+    );
   }
 
   let report: LevelReport;
@@ -62,7 +65,7 @@ export function runLevel(circuit: Circuit, lib: Library, level: Level, compiled?
       kind: level.spec.type === 'expr' ? 'comb' : 'seq',
       rows: [],
       passed: false,
-      problems: [`Die Aufgabe ist fehlerhaft: ${errorMessage(e)}`],
+      problems: [t('Die Aufgabe ist fehlerhaft', 'The task is broken') + `: ${errorMessage(e)}`],
       exhaustive: false,
     };
   }
@@ -74,7 +77,7 @@ export function runLevel(circuit: Circuit, lib: Library, level: Level, compiled?
     if (forbidden.length) {
       report.passed = false;
       const names = forbidden.map((type) => (lib[type]?.name ? `„${lib[type].name}“` : `„${type}“`));
-      report.problems = [...report.problems, `Nicht erlaubt: ${names.join(', ')}.`];
+      report.problems = [...report.problems, t('Nicht erlaubt', 'Not allowed') + `: ${names.join(', ')}.`];
     }
   }
 
@@ -84,7 +87,10 @@ export function runLevel(circuit: Circuit, lib: Library, level: Level, compiled?
       report.passed = false;
       report.problems = [
         ...report.problems,
-        `Du verwendest ${n} × „${lib[type]?.name ?? type}“, erlaubt sind höchstens ${max}.`,
+        t(
+          `Du verwendest ${n} × „${lib[type]?.name ?? type}“, erlaubt sind höchstens ${max}.`,
+          `You use ${n} × “${lib[type]?.name ?? type}”, at most ${max} are allowed.`,
+        ),
       ];
     }
   }
@@ -97,12 +103,19 @@ export function runLevel(circuit: Circuit, lib: Library, level: Level, compiled?
         report.passed = false;
         report.problems = [
           ...report.problems,
-          `Du verwendest ${n} NAND-Gatter, erlaubt sind höchstens ${level.maxNand}.`,
+          t(
+            `Du verwendest ${n} NAND-Gatter, erlaubt sind höchstens ${level.maxNand}.`,
+            `You use ${n} NAND gates, at most ${level.maxNand} are allowed.`,
+          ),
         ];
       }
     } catch (e) {
       report.passed = false;
-      report.problems = [...report.problems, `Die Gatterzahl konnte nicht berechnet werden: ${errorMessage(e)}`];
+      report.problems = [
+        ...report.problems,
+        t('Die Gatterzahl konnte nicht berechnet werden', 'The gate count could not be computed') +
+          `: ${errorMessage(e)}`,
+      ];
     }
   }
   if (report.passed && (level.maxDepth !== undefined || level.showDepth)) {
@@ -113,12 +126,18 @@ export function runLevel(circuit: Circuit, lib: Library, level: Level, compiled?
         report.passed = false;
         report.problems = [
           ...report.problems,
-          `Die Schaltung braucht ${d} NAND-Stufen, erlaubt sind höchstens ${level.maxDepth}.`,
+          t(
+            `Die Schaltung braucht ${d} NAND-Stufen, erlaubt sind höchstens ${level.maxDepth}.`,
+            `The circuit needs ${d} NAND stages, at most ${level.maxDepth} are allowed.`,
+          ),
         ];
       }
     } catch (e) {
       report.passed = false;
-      report.problems = [...report.problems, `Die Tiefe konnte nicht berechnet werden: ${errorMessage(e)}`];
+      report.problems = [
+        ...report.problems,
+        t('Die Tiefe konnte nicht berechnet werden', 'The depth could not be computed') + `: ${errorMessage(e)}`,
+      ];
     }
   }
   return report;
