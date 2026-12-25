@@ -39,7 +39,9 @@ describe('Lernpfad', () => {
 
   it('jede Reparaturaufgabe ist kaputt, lösbar und in jedem Kapitel vorhanden', () => {
     const repairs = LEVELS.filter((l) => l.tag === 'Reparatur');
-    expect(new Set(repairs.map((l) => l.chapter))).toEqual(new Set(['signals', 'gates', 'binary', 'arith', 'alu']));
+    expect(new Set(repairs.map((l) => l.chapter))).toEqual(
+      new Set(['signals', 'gates', 'binary', 'arith', 'alu', 'seq']),
+    );
     const lib = withLoans();
     for (const l of repairs) {
       const broken = runLevel(l.start!, lib, l);

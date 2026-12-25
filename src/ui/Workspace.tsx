@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { compile, countGates, failedCompiled } from '../engine/compile';
+import { compile, countGates, describeParts, failedCompiled } from '../engine/compile';
 import { formatValue } from '../engine/format';
 import { Simulation } from '../engine/simulate';
 import {
@@ -25,6 +25,8 @@ import { DebugGuide } from './DebugGuide';
 import { HelpPanel } from './HelpPanel';
 import { PredictionQuestion, PredictionResult } from './Prediction';
 import { MethodCard, Toolbox } from './Toolbox';
+import { SeqTable } from './SeqTable';
+import { Timeline, TIMELINE_LENGTH } from './Timeline';
 import { TruthGrid } from './TruthGrid';
 import { TruthTable } from './TruthTable';
 
@@ -173,9 +175,17 @@ export function Workspace(props: Props) {
       );
     }
   }, [structure, lib, drill, testCompiled]); // eslint-disable-line react-hooks/exhaustive-deps
-  const sim = useMemo(() => new Simulation(compiled), [compiled]);
+  /** Zuletzt berechnete Simulation: Beim Umbauen und Hineinschauen wird ihr Zustand übernommen. */
+  const lastSim = useRef<Simulation | null>(null);
+  const [powerCycle, setPowerCycle] = useState(0);
+  const sim = useMemo(() => {
+    const next = new Simulation(compiled);
+    if (lastSim.current) next.adopt(lastSim.current);
+    return next;
+  }, [compiled, powerCycle]); // eslint-disable-line react-hooks/exhaustive-deps
   useMemo(() => {
     sim.settle(new Map(Object.entries(inputs)));
+    lastSim.current = sim;
   }, [sim, inputs]);
 
   const valueOf = useCallback((key: string) => sim.valueOf(key), [sim]);
@@ -194,17 +204,47 @@ export function Workspace(props: Props) {
   }, [testCompiled, level]);
   const hasClock = testCompiled.dffs.length > 0 || testCompiled.inputs.some((i) => i.label.toLowerCase() === 'clk');
 
+  // --- Zeitverlauf und laufender Takt ---
+  const [history, setHistory] = useState<{ key: string; samples: number[][] }>({ key: '', samples: [] });
+  const [running, setRunning] = useState(false);
+  const signals = [
+    ...compiled.inputs.map((i) => ({ name: i.label, width: i.width, net: i.net })),
+    ...compiled.outputs.map((o) => ({ name: o.label, width: o.width, net: o.net })),
+  ];
+  const signalKey = signals.map((s) => s.name).join(',');
+  const record = () => {
+    const sample = signals.map((s) => sim.values[s.net]);
+    setHistory((h) => {
+      const samples = h.key === signalKey ? h.samples : [];
+      const last = samples[samples.length - 1];
+      if (last && last.every((v, i) => v === sample[i])) return h.key === signalKey ? h : { key: signalKey, samples };
+      return { key: signalKey, samples: [...samples, sample].slice(-TIMELINE_LENGTH) };
+    });
+  };
+  const hasMemory =
+    level?.chapter === 'seq' || testCompiled.dffs.length > 0 || testCompiled.schedule.some((s) => s.cyclic);
+  // Zustand beim Zeichnen nachführen: nur wenn sich wirklich etwas geändert hat.
+  const latest = history.key === signalKey ? history.samples[history.samples.length - 1] : undefined;
+  if (hasMemory && signals.length && (!latest || signals.some((s, i) => latest[i] !== sim.values[s.net]))) record();
+
   const pulseClock = () => {
     const clks = compiled.inputs.filter((i) => i.label.toLowerCase() === 'clk');
     if (!clks.length) return;
     const map = new Map(Object.entries(inputs));
     clks.forEach((i) => map.set(i.nodeId, 1));
     sim.settle(map);
+    record();
     clks.forEach((i) => map.set(i.nodeId, 0));
     sim.settle(map);
     setInputs((s) => ({ ...s, ...Object.fromEntries(clks.map((i) => [i.nodeId, 0])) }));
     bump();
   };
+
+  useEffect(() => {
+    if (!running) return;
+    const t = setTimeout(pulseClock, 600);
+    return () => clearTimeout(t);
+  });
 
   // --- Schaltungsansicht (Hineinschauen in Bausteine) ---
   const view = useMemo(() => {
@@ -302,6 +342,10 @@ export function Workspace(props: Props) {
     props.onRestart?.();
     setDrill([]);
     setInputs({});
+    lastSim.current = null;
+    setPowerCycle((n) => n + 1);
+    setHistory({ key: '', samples: [] });
+    setRunning(false);
     setChecked(null);
     setLastCheck(null);
     setSuccess(false);
@@ -335,7 +379,7 @@ export function Workspace(props: Props) {
       kind: 'COMP',
       type: d.id,
       name: d.name,
-      hint: `${d.description ?? ''}${d.primitive ? '' : ` Besteht aus ${countGates(d.id, lib)} NAND-Gattern.`}`,
+      hint: `${d.description ?? ''}${d.primitive ? '' : ` Besteht aus ${describeParts(d.id, lib)}.`}`,
     });
     const constItem: PaletteItem = {
       key: 'CONST',
@@ -433,7 +477,8 @@ export function Workspace(props: Props) {
 
   const gridPorts = level ? level.inputs : freeTable ? testCompiled.inputs : [];
   const outPorts = level ? level.outputs : testCompiled.outputs;
-  const canGrid = gridPorts.length === 2 && [...gridPorts, ...outPorts].every((p) => p.width === 1);
+  const canGrid =
+    report?.kind !== 'seq' && gridPorts.length === 2 && [...gridPorts, ...outPorts].every((p) => p.width === 1);
 
   const shown = checked ?? report;
   const tableRows = shown
@@ -453,6 +498,15 @@ export function Workspace(props: Props) {
         {hasClock && (
           <button className="ghost" onClick={pulseClock} title="Taktimpuls: clk geht kurz auf 1 und wieder auf 0">
             ⏱ Takt
+          </button>
+        )}
+        {hasClock && (
+          <button
+            className={`ghost ${running ? 'pressed' : ''}`}
+            aria-pressed={running}
+            onClick={() => setRunning(!running)}
+          >
+            {running ? '⏸ Anhalten' : '▶ Laufen'}
           </button>
         )}
         <button className="ghost" onClick={doUndo} title="Rückgängig (⌘Z)">
@@ -691,7 +745,7 @@ export function Workspace(props: Props) {
           )}
 
           <div className={`card table-card ${introOpen ? 'covered' : ''}`}>
-            <h3>Wahrheitstabelle</h3>
+            <h3>{report?.kind === 'seq' ? 'Testablauf' : 'Wahrheitstabelle'}</h3>
             {canGrid && (
               <div className="segmented" role="group" aria-label="Darstellung der Tabelle">
                 <button className={!grid ? 'active' : ''} onClick={() => setGrid(false)}>
@@ -702,7 +756,18 @@ export function Workspace(props: Props) {
                 </button>
               </div>
             )}
-            {canGrid && grid ? (
+            {level && report?.kind === 'seq' ? (
+              <>
+                <SeqTable
+                  inputs={level.inputs.map((p) => p.name)}
+                  outputs={level.outputs.map((p) => p.name)}
+                  rows={tableRows}
+                  showActual={!!checked}
+                  format={formatCell}
+                />
+                <p className="muted small">Die Zeilen gelten nacheinander: Jede baut auf der vorigen auf.</p>
+              </>
+            ) : canGrid && grid ? (
               <TruthGrid
                 inputs={level ? level.inputs.map((p) => p.name) : testCompiled.inputs.map((i) => i.label)}
                 outputs={level ? level.outputs.map((p) => p.name) : testCompiled.outputs.map((o) => o.label)}
@@ -752,6 +817,18 @@ export function Workspace(props: Props) {
               </p>
             )}
           </div>
+
+          {hasMemory && history.samples.length > 0 && (
+            <div className="card">
+              <h3>Zeitverlauf</h3>
+              <Timeline
+                signals={signals}
+                samples={history.samples}
+                format={(v, width) => formatValue(v, width, signed)}
+              />
+              <p className="muted small">Von links nach rechts: jede Änderung beim Ausprobieren.</p>
+            </div>
+          )}
 
           {level && !success && (level.tag === 'Reparatur' || (lastCheck && !lastCheck.report.passed)) && (
             <DebugGuide
@@ -886,7 +963,7 @@ export function Workspace(props: Props) {
                 <span className="badge">Neuer Baustein</span>
                 <b>{level.produces.name}</b>
                 <span className="muted">
-                  besteht aus {countGates(level.produces.id, lib)} NAND-Gattern und steht dir ab jetzt zur Verfügung.
+                  besteht aus {describeParts(level.produces.id, lib)} und steht dir ab jetzt zur Verfügung.
                 </span>
               </div>
             )}

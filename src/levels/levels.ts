@@ -1,4 +1,4 @@
-import type { Spec } from '../engine/validate';
+import type { SeqStep, Spec } from '../engine/validate';
 import { bits, bus, type Circuit, type Port } from '../engine/types';
 import { buildSolution } from './builder';
 
@@ -84,7 +84,7 @@ export const CHAPTERS: Chapter[] = [
   { id: 'binary', title: 'Binärzahlen', subtitle: 'Wie aus Bits Zahlen werden' },
   { id: 'arith', title: 'Arithmetik', subtitle: 'Der Computer lernt rechnen' },
   { id: 'alu', title: 'Multiplexer und ALU', subtitle: 'Steuersignale und Rechenwerk' },
-  { id: 'seq', title: 'Sequenzielle Logik', subtitle: 'Flip-Flops, Takt und Register', comingSoon: true },
+  { id: 'seq', title: 'Gedächtnis', subtitle: 'Latch, Flip-Flop, Takt und Register' },
   { id: 'mem', title: 'Speicher und Adressierung', subtitle: 'RAM selbst gebaut', comingSoon: true },
   { id: 'cpu', title: 'CPU und Steuerwerk', subtitle: 'Fetch – Decode – Execute', comingSoon: true },
   { id: 'asm', title: 'Maschinencode und Assembler', subtitle: 'Programme für die eigene CPU', comingSoon: true },
@@ -234,6 +234,53 @@ function alu4Circuit(flawed: boolean): Circuit {
     b.wire(mux, 0, 'out:out', 0);
     b.wire(flawed ? ar : mux, 0, z, 0);
     b.wire(z, 0, 'out:zr', 0);
+  });
+}
+
+/** Ein Schritt eines Testablaufs: erst Eingänge setzen, dann wahlweise ein Takt, dann prüfen. */
+const step = (note: string, set: Record<string, number>, expect: Record<string, number>, clock?: boolean): SeqStep => ({
+  note,
+  set,
+  expect,
+  clock,
+});
+
+const LATCH_IO = { inputs: bits('s', 'r'), outputs: bits('q') };
+const BIT_IO = { inputs: bits('d', 'we', 'clk'), outputs: bits('q') };
+const REG_IO = { inputs: [bus('d', 4), ...bits('we', 'clk')], outputs: [bus('q', 4)] };
+const COUNT_IO = { inputs: bits('reset', 'clk'), outputs: [bus('n', 4)] };
+
+const COUNT_SPEC: Spec = {
+  type: 'seq',
+  steps: [
+    step('erster Takt', {}, { n: 1 }, true),
+    step('zweiter Takt', {}, { n: 2 }, true),
+    step('dritter Takt', {}, { n: 3 }, true),
+    step('reset an, noch kein Takt', { reset: 1 }, { n: 3 }),
+    step('Takt mit reset', {}, { n: 0 }, true),
+    step('reset bleibt an', {}, { n: 0 }, true),
+    step('wieder zählen', { reset: 0 }, { n: 1 }, true),
+    step('und weiter', {}, { n: 2 }, true),
+  ],
+};
+
+/** Zähler aus Register, Addierer und Weiche. Mit flawed=true fehlt die +1 und die Weiche ist vertauscht. */
+function counterCircuit(flawed: boolean): Circuit {
+  return buildSolution(COUNT_IO, (b) => {
+    const one = b.const(1, 1, 200, 120);
+    const zero = b.const(0, 4, 330, 370);
+    const add = b.add('ADD4', 260, 190);
+    const mux = b.add('MUX4', 420, 250);
+    const reg = b.add('REG4', 540, 120);
+    b.wire(reg, 0, add, 0);
+    if (!flawed) b.wire(one, 0, add, 2);
+    b.wire('in:reset', 0, mux, 0);
+    b.wire(add, 0, mux, flawed ? 2 : 1);
+    b.wire(zero, 0, mux, flawed ? 1 : 2);
+    b.wire(mux, 0, reg, 0);
+    b.wire(one, 0, reg, 1);
+    b.wire('in:clk', 0, reg, 2);
+    b.wire(reg, 0, 'out:n', 0);
   });
 }
 
@@ -1415,6 +1462,266 @@ export const LEVELS: Level[] = [
     principle:
       'Bei großen Schaltungen prüft man Funktion für Funktion. Was bei allen Befehlen gleich bleibt, ist wahrscheinlich in Ordnung. Der Fehler steckt in dem Teil, den nur die fehlerhaften Fälle benutzen. Mehrere Fehler sucht man einen nach dem anderen.',
     solution: alu4Circuit(false),
+  },
+  // ---------------------------------------------------------------- Gedächtnis
+  {
+    id: 'latch',
+    chapter: 'seq',
+    title: 'Eine Schaltung, die sich erinnert',
+    method: 'trace',
+    story: [
+      'Bisher hing jeder Ausgang nur davon ab, was gerade an den Eingängen anliegt. Ein Computer muss sich aber etwas merken können.',
+      'Der Trick: Ein Ausgang führt zurück zum Eingang. Tippe s kurz an und wieder aus: q soll an bleiben. Erst r macht q wieder aus.',
+      'Probiere deine Schaltung mit den Schaltern aus und sieh dir unten den Zeitverlauf an.',
+    ],
+    goal: 's setzt q auf 1, r setzt q auf 0. Sind beide 0, bleibt q, wie es war.',
+    ...LATCH_IO,
+    spec: {
+      type: 'seq',
+      steps: [
+        step('s an', { s: 1 }, { q: 1 }),
+        step('s wieder aus', { s: 0 }, { q: 1 }),
+        step('r an', { r: 1 }, { q: 0 }),
+        step('r wieder aus', { r: 0 }, { q: 0 }),
+        step('s noch einmal an', { s: 1 }, { q: 1 }),
+        step('s wieder aus', { s: 0 }, { q: 1 }),
+      ],
+    },
+    prediction: {
+      question: 'Beide Schalter sind jetzt aus. Kann man am Ausgang sehen, welcher zuletzt an war?',
+      choices: ['ja', 'nein'],
+      correct: 0,
+      explain:
+        'Genau das ist Gedächtnis: Bei gleichen Eingängen kann der Ausgang verschieden sein, je nach Vorgeschichte.',
+    },
+    palette: ['NAND', 'NOT'],
+    hint: 'Nimm zwei NAND-Gatter und führe den Ausgang jedes Gatters zu einem Eingang des anderen. Was muss am zweiten Eingang anliegen, solange niemand etwas drückt?',
+    principle:
+      'Zwei Gatter, die sich gegenseitig festhalten, haben zwei stabile Zustände. Das heißt Latch und ist die kleinste Speicherzelle. Sind s und r gleichzeitig an, widersprechen sich die Befehle; diesen Fall vermeidet man.',
+    solution: buildSolution(LATCH_IO, (b) => {
+      const ns = b.add('NOT', 190, 130);
+      const nr = b.add('NOT', 190, 360);
+      const top = b.add('NAND', 390, 160);
+      const bottom = b.add('NAND', 390, 320);
+      b.wire('in:s', 0, ns, 0);
+      b.wire('in:r', 0, nr, 0);
+      b.wire(ns, 0, top, 0);
+      b.wire(bottom, 0, top, 1);
+      b.wire(nr, 0, bottom, 0);
+      b.wire(top, 0, bottom, 1);
+      b.wire(top, 0, 'out:q', 0);
+    }),
+  },
+  {
+    id: 'dlatch',
+    chapter: 'seq',
+    title: 'Merken auf Befehl',
+    method: 'hold',
+    story: [
+      'Mit s und r braucht man zwei Befehle. Praktischer ist: ein Draht d für den Wert und ein Draht en, der sagt, ob er übernommen wird.',
+      'Solange en = 1 ist, folgt q dem Eingang d. Sobald en = 0 ist, behält q den letzten Wert, egal was d macht.',
+    ],
+    goal: 'en = 1: q = d. en = 0: q bleibt, wie es war.',
+    inputs: bits('d', 'en'),
+    outputs: bits('q'),
+    spec: {
+      type: 'seq',
+      steps: [
+        step('en an', { en: 1 }, { q: 0 }),
+        step('d an', { d: 1 }, { q: 1 }),
+        step('d aus', { d: 0 }, { q: 0 }),
+        step('d an', { d: 1 }, { q: 1 }),
+        step('en aus', { en: 0 }, { q: 1 }),
+        step('d aus, q merkt sich 1', { d: 0 }, { q: 1 }),
+        step('en an', { en: 1 }, { q: 0 }),
+        step('en aus', { en: 0 }, { q: 0 }),
+        step('d an, q merkt sich 0', { d: 1 }, { q: 0 }),
+      ],
+    },
+    palette: ['NAND', 'NOT', 'AND'],
+    hint: 'Du hast schon eine Zelle mit „setzen“ und „löschen“. Wann soll gesetzt werden, wann gelöscht? Drücke beides mit d und en aus.',
+    principle:
+      'Setzen, wenn en UND d. Löschen, wenn en UND NICHT d. So entsteht aus dem Latch ein D-Latch: ein Datenbit und eine Freigabe.',
+    solution: buildSolution({ inputs: bits('d', 'en'), outputs: bits('q') }, (b) => {
+      const a = b.add('NAND', 250, 160);
+      const c = b.add('NAND', 250, 340);
+      const q = b.add('NAND', 440, 160);
+      const nq = b.add('NAND', 440, 320);
+      b.wire('in:d', 0, a, 0);
+      b.wire('in:en', 0, a, 1);
+      b.wire(a, 0, c, 0);
+      b.wire('in:en', 0, c, 1);
+      b.wire(a, 0, q, 0);
+      b.wire(nq, 0, q, 1);
+      b.wire(c, 0, nq, 0);
+      b.wire(q, 0, nq, 1);
+      b.wire(q, 0, 'out:q', 0);
+    }),
+  },
+  {
+    id: 'flipflop',
+    chapter: 'seq',
+    title: 'Im Takt',
+    method: 'trace',
+    story: [
+      'Ein Computer arbeitet im Takt. Der Takt clk ist ein Signal, das immer wieder von 0 auf 1 springt. Mit „Takt“ oben gibst du einen Impuls.',
+      'Das D-Flip-Flop ist eine Speicherzelle, die nur in dem Augenblick hinschaut, in dem clk von 0 auf 1 springt. Dann übernimmt q den Wert von d. Dazwischen ist es blind.',
+      'Baue damit ein Blinklicht: Bei jedem Takt soll q umschalten.',
+    ],
+    goal: 'q wechselt bei jedem Takt: 1, 0, 1, 0, …',
+    inputs: bits('clk'),
+    outputs: bits('q'),
+    spec: {
+      type: 'seq',
+      steps: [
+        step('1. Takt', {}, { q: 1 }, true),
+        step('2. Takt', {}, { q: 0 }, true),
+        step('3. Takt', {}, { q: 1 }, true),
+        step('4. Takt', {}, { q: 0 }, true),
+      ],
+    },
+    prediction: {
+      question: 'Warum flackert die Schaltung nicht wild, obwohl der Ausgang auf den eigenen Eingang wirkt?',
+      choices: ['Weil das Flip-Flop nur beim Taktsprung übernimmt', 'Weil NOT sehr langsam ist'],
+      correct: 0,
+      explain:
+        'Zwischen zwei Takten darf sich d ändern, ohne dass etwas passiert. So macht jeder Takt genau einen Schritt.',
+    },
+    palette: ['DFF', 'NOT'],
+    hint: 'Was soll das Flip-Flop beim nächsten Takt übernehmen, wenn gerade q = 0 ist? Und wenn q = 1 ist?',
+    principle:
+      'Ein Flip-Flop trennt „jetzt“ von „nach dem nächsten Takt“. Die Schaltung davor berechnet in Ruhe den nächsten Zustand, der Takt übernimmt ihn. So arbeitet jede CPU.',
+    solution: buildSolution({ inputs: bits('clk'), outputs: bits('q') }, (b) => {
+      const ff = b.add('DFF', 370, 250);
+      const n = b.add('NOT', 250, 140);
+      b.wire(ff, 0, n, 0);
+      b.wire(n, 0, ff, 0);
+      b.wire('in:clk', 0, ff, 1);
+      b.wire(ff, 0, 'out:q', 0);
+    }),
+  },
+  {
+    id: 'bit',
+    chapter: 'seq',
+    title: 'Ein Bit Speicher',
+    method: 'decompose',
+    story: [
+      'Ein Flip-Flop übernimmt bei jedem Takt. Ein Speicher soll aber nur dann schreiben, wenn man es ihm sagt: mit we („write enable“, Schreiben erlaubt).',
+      'Überlege: Was muss beim nächsten Takt ins Flip-Flop, wenn we = 0 ist?',
+    ],
+    goal: 'Beim Takt: Ist we = 1, übernimmt q den Wert von d. Ist we = 0, bleibt q.',
+    ...BIT_IO,
+    spec: {
+      type: 'seq',
+      steps: [
+        step('d an, nicht schreiben', { d: 1 }, { q: 0 }, true),
+        step('we an, noch kein Takt', { we: 1 }, { q: 0 }),
+        step('Takt: schreiben', {}, { q: 1 }, true),
+        step('we aus, d aus', { we: 0, d: 0 }, { q: 1 }, true),
+        step('noch ein Takt', {}, { q: 1 }, true),
+        step('we an: 0 schreiben', { we: 1 }, { q: 0 }, true),
+      ],
+    },
+    produces: { id: 'BIT', name: '1-Bit-Speicher', symbol: 'Bit', description: 'Schreibt d beim Takt, wenn we = 1.' },
+    palette: ['DFF', 'MUX', 'AND', 'OR', 'NOT'],
+    hint: 'Das Flip-Flop übernimmt immer. Also muss du ihm vorher das Richtige anbieten: entweder den neuen Wert oder seinen eigenen alten. Welcher Baustein wählt aus?',
+    principle:
+      'Die Weiche vor dem Flip-Flop wählt zwischen „alt“ und „neu“. Man könnte auch den Takt sperren, aber echte Schaltungen lassen den Takt lieber unangetastet, weil sonst leicht ungewollte Impulse entstehen.',
+    solution: buildSolution(BIT_IO, (b) => {
+      const mux = b.add('MUX', 260, 220);
+      const ff = b.add('DFF', 430, 240);
+      b.wire('in:we', 0, mux, 0);
+      b.wire(ff, 0, mux, 1);
+      b.wire('in:d', 0, mux, 2);
+      b.wire(mux, 0, ff, 0);
+      b.wire('in:clk', 0, ff, 1);
+      b.wire(ff, 0, 'out:q', 0);
+    }),
+  },
+  {
+    id: 'reg4',
+    chapter: 'seq',
+    title: '4-Bit-Register',
+    method: 'decompose',
+    story: [
+      'Ein Register merkt sich eine ganze Zahl. In einer CPU liegen darin die Werte, mit denen gerade gerechnet wird.',
+      'Du hast schon den Speicher für ein Bit. Was haben vier davon gemeinsam, und was nicht?',
+    ],
+    goal: 'Beim Takt mit we = 1 übernimmt q die Zahl d, sonst bleibt q.',
+    ...REG_IO,
+    spec: {
+      type: 'seq',
+      steps: [
+        step('9 anlegen und schreiben', { d: 9, we: 1 }, { q: 9 }, true),
+        step('d = 5, noch kein Takt', { d: 5 }, { q: 9 }),
+        step('nicht schreiben', { we: 0 }, { q: 9 }, true),
+        step('5 schreiben', { we: 1 }, { q: 5 }, true),
+        step('10 schreiben', { d: 10 }, { q: 10 }, true),
+        step('halten', { we: 0, d: 0 }, { q: 10 }, true),
+      ],
+    },
+    produces: {
+      id: 'REG4',
+      name: '4-Bit-Register',
+      symbol: 'R4',
+      description: 'Merkt sich 4 Bit; schreibt beim Takt, wenn we = 1.',
+    },
+    palette: ['BIT', 'SPLIT:4:1', 'MERGE:4:1'],
+    hint: 'Jedes Bit bekommt seine eigene Zelle. Die Datenleitung wird zerlegt, we und clk gehen an alle.',
+    principle:
+      'Ein Register ist nichts als mehrere 1-Bit-Speicher mit gemeinsamer Freigabe und gemeinsamem Takt. Alle Bits wechseln im selben Augenblick.',
+    solution: buildSolution(REG_IO, (b) => {
+      const sp = b.add('SPLIT:4:1', 170, 180);
+      const cells = [0, 1, 2, 3].map((i) => b.add('BIT', 340, 60 + i * 110));
+      const m = b.add('MERGE:4:1', 510, 220);
+      b.wire('in:d', 0, sp, 0);
+      cells.forEach((c, i) => {
+        b.wire(sp, i, c, 0);
+        b.wire('in:we', 0, c, 1);
+        b.wire('in:clk', 0, c, 2);
+        b.wire(c, 0, m, i);
+      });
+      b.wire(m, 0, 'out:q', 0);
+    }),
+  },
+  {
+    id: 'counter',
+    chapter: 'seq',
+    title: 'Der Zähler',
+    method: 'trace',
+    story: [
+      'Jetzt kommt alles zusammen: rechnen und merken. Ein Zähler erhöht bei jedem Takt seine Zahl um 1. So weiß eine CPU später, welcher Befehl als Nächstes dran ist.',
+      'Mit reset = 1 soll er beim nächsten Takt wieder bei 0 anfangen. Wenn er fertig ist, drücke oben „Laufen“ und sieh ihm zu.',
+    ],
+    goal: 'Jeder Takt erhöht n um 1. Mit reset = 1 wird n beim Takt 0.',
+    ...COUNT_IO,
+    spec: COUNT_SPEC,
+    palette: ['REG4', 'ADD4', 'MUX4', 'CONST'],
+    hint: 'Das Register hält die Zahl. Was rechnet aus, was als Nächstes hinein soll? Und wer entscheidet zwischen „weiterzählen“ und „null“?',
+    principle:
+      'Zustand, Rechnen, Takt: Das Register liefert die alte Zahl, die Schaltung berechnet die neue, der Takt übernimmt sie. Nach 15 kommt wieder 0. Eine CPU ist im Kern eine große Fassung genau dieses Kreises.',
+    solution: counterCircuit(false),
+  },
+  {
+    id: 'repair-counter',
+    chapter: 'seq',
+    title: 'Der Zähler steht',
+    tag: 'Reparatur',
+    method: 'debug',
+    cause: 'Der Addierer bekam keine 1, und an der Weiche waren „weiterzählen“ und „null“ vertauscht.',
+    story: [
+      'Dieser Zähler sollte zählen, bleibt aber bei 0 stehen. Es stecken zwei Fehler darin.',
+      'Gib ein paar Takte, mit und ohne reset, und lies im Zeitverlauf mit. Sieh in der Signalansicht nach, was beim Register ankommt.',
+    ],
+    goal: 'Jeder Takt erhöht n um 1. Mit reset = 1 wird n beim Takt 0.',
+    ...COUNT_IO,
+    spec: COUNT_SPEC,
+    start: brokenCircuit(counterCircuit(true)),
+    palette: ['REG4', 'ADD4', 'MUX4', 'CONST'],
+    hint: 'Halbiere den Kreis: Was steht am Eingang des Registers? Ist schon der Ausgang des Addierers falsch, oder erst der der Weiche?',
+    principle:
+      'In einem Kreis mit Gedächtnis kann man nicht einfach dem Signal folgen, denn es beißt sich in den Schwanz. Man schneidet in Gedanken am Register auf: Stimmt für den jetzigen Zustand, was als nächster angeboten wird?',
+    solution: counterCircuit(false),
   },
 ];
 

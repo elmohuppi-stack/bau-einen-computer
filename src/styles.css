@@ -1033,3 +1033,28 @@ button.pressed {
 .workspace aside > .card {
   flex-shrink: 0;
 }
+
+/* Gedächtnis: Zeitverlauf */
+.timeline {
+  width: 100%;
+  height: auto;
+}
+.timeline text {
+  fill: var(--muted);
+  font:
+    11px ui-monospace,
+    monospace;
+}
+.timeline path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+/* Mit Takt-Knöpfen wird die Kopfzeile voll: lieber in eine zweite Reihe als Beschriftungen zerteilen. */
+.topbar {
+  flex-wrap: wrap;
+}
+.topbar button,
+.topbar h1 {
+  white-space: nowrap;
+}

@@ -84,12 +84,12 @@ Die Reparaturaufgaben sind der Übungsplatz. Sie sollen diese Schritte nacheinan
 | --- | --- | --- |
 | 1. Verlässliches Fundament | Nichts geht verloren, nichts wird verraten | gebaut |
 | 2. Verstehen statt abhaken | Jede Aufgabe erklärt sich, Denken lohnt sich | gebaut |
-| Haltepunkt: Test mit Jugendlichen | Wir wissen, wo es wirklich hakt | offen, früh einschieben |
+| Test mit Jugendlichen | Wir wissen, wo es wirklich hakt | offen, kein Halt: sobald sich jemand findet |
 | 2a. Fehlersuche | Jedes Kapitel hat etwas zum Reparieren | gebaut |
 | 2b. Denkwerkzeuge | Tafeln vergleichen, aus Tabellen bauen, gezielt debuggen | gebaut |
 | 2c. Größe und Tempo | Schaltungen vergleichen, Tiefgang Addierer | gebaut (Tiefe; Übertrag voraus) |
 | 2d. Transistoren | Sehen, woraus ein Gatter wirklich besteht | offen |
-| 3. Gedächtnis | Die Schaltung merkt sich etwas (Kapitel 6) | offen |
+| 3. Gedächtnis | Die Schaltung merkt sich etwas (Kapitel 6) | gebaut |
 | 4. Speicher | Viele Werte, über Adressen angesprochen (Kapitel 7) | offen |
 | 5. CPU | Der Computer arbeitet Befehle ab (Kapitel 8) | offen |
 | 6. Eigene Programme | Assembler und Endprojekt (Kapitel 9 und 11) | offen |
@@ -120,7 +120,7 @@ Die Reparaturaufgaben sind der Übungsplatz. Sie sollen diese Schritte nacheinan
 
 **Fertig, wenn:** jede Aufgabe nach dem Lösen ihr Prinzip zeigt und kein Hinweis mehr die ganze Verdrahtung nennt.
 
-## Haltepunkt: Test mit Jugendlichen
+## Test mit Jugendlichen (kein Halt, sobald sich jemand findet)
 
 Drei bis fünf Personen ab 14 spielen, wir schauen zu und helfen nicht. Wir notieren: Wo bleiben sie hängen? Welche Texte
 überspringen sie? Können sie ihr XOR danach erklären? Die Ergebnisse dürfen alles Folgende umwerfen.
