@@ -4,6 +4,8 @@ Ein Lernspiel im Browser: Schritt für Schritt einen Computer selbst bauen, vom 
 (nach *The Elements of Computing Systems / Nand2Tetris*). Läuft komplett im Browser; der Fortschritt liegt in IndexedDB,
 mit einer synchronen Notfallkopie in `localStorage`.
 
+Wohin sich das Spiel entwickelt und was als Nächstes kommt, steht in der [Roadmap](ROADMAP.md).
+
 ```bash
 npm install
 npm run dev          # Entwicklungsserver auf http://localhost:5173
@@ -43,8 +45,8 @@ Side-by-Side-Weg für Tools, die TS 7 noch nicht unterstützen.
 - **Prüfung:** vollständig bis 10 Eingangsbits (max. 1024 Vektoren); darüber strukturierte Randfälle plus 300 deterministische Zufallsvektoren. Das ist keine formale Äquivalenzprüfung.
 - **Kein Speicher-/CPU-Modell:** Register/RAM/ROM, CPU, Assembler und Compiler sind noch nicht implementiert; die Kapitel sind als „in Vorbereitung“ markiert.
 - **Main Thread:** Kompilieren, LUT-Aufbau und Prüfen laufen im Browser-Hauptthread; ein Worker ist geplant.
-- **Persistenz:** Save v2 als ein Blob in IndexedDB plus `localStorage`-Notfallkopie; kein Multi-Tab-Konfliktmanagement, kein Cloud-Sync, Import ohne Größenlimit.
-- **Umfang:** 25 Level, 16 produzierte Bausteine, 2 optionale Aufgaben, 5 aktive und 6 geplante Kapitel.
+- **Persistenz:** Save v3 als ein Blob in IndexedDB plus `localStorage`-Notfallkopie; kein Multi-Tab-Konfliktmanagement, kein Cloud-Sync, Import ohne Größenlimit.
+- **Umfang:** 27 Level, 16 produzierte Bausteine, 3 optionale Aufgaben, 5 aktive und 6 geplante Kapitel.
 - **Browser:** moderne Browser (ES2022, Pointer Events, SVG, IndexedDB, `ResizeObserver`); kein IE/Altbrowser.
 
 Einziger kombinatorischer Grundbaustein ist **NAND**. Jede Aufgabe mit eigenem Baustein (`produces`, z. B. NOT, AND, OR, XOR,
@@ -58,8 +60,12 @@ erweitern stattdessen nur den Fortschritt.
 - **Aufgabentypen:** Bauen, Reparatur (`start`), Optimieren (`maxNand`), Rätsel (`hideExpected`, versteckter Baustein `MYSTERY`, der nicht als Lösung verwendet werden darf). `optional` ist nur ein Etikett („Zusatz“).
 - **Freie Reihenfolge:** Alle Aufgaben sind jederzeit offen, die Reihenfolge ist eine Empfehlung. Fehlende Bausteine stellt `levels/loan.ts` aus den Musterlösungen als Leihgabe bereit (`ComponentDef.loaned`): nutzbar, aber nicht einsehbar, nicht in der Freien Werkstatt und nie im Spielstand. Wer den Baustein selbst baut, ersetzt damit die Leihgabe.
 - **Prüfen:** `levels/check.ts` (`runLevel`) = Spezifikation plus NAND-Höchstzahl. Die Wahrheitstabelle zeigt die Ist-Werte erst nach „Schaltung prüfen“.
-- **Hilfe:** `levels/diagnose.ts` benennt konstante Ausgänge, ignorierte Eingänge und verwechselte Gatter. Tiefere Hilfestufen werden erst nach einem Prüfversuch freigeschaltet; bei Rätseln bleiben Sollwerte und Prinzip verborgen.
-- **Musterlösung:** Wer sie lädt, markiert die Aufgabe als „mit Lösung“ (`SaveState.assisted`). Die Markierung verschwindet erst, wenn die Aufgabe nachweislich ohne geladene Lösung bestanden wurde.
+- **Hilfe:** `levels/diagnose.ts` benennt konstante Ausgänge, ignorierte Eingänge und verwechselte Gatter. Sollwerte nennt die Hilfe erst nach dem Prüfen. Tiefere Hilfestufen werden erst nach einem Prüfversuch freigeschaltet; bei Rätseln bleiben Sollwerte und Prinzip verborgen.
+- **Musterlösung:** Wer sie lädt, markiert die Aufgabe als „mit Lösung“ (`SaveState.assisted`). Die Markierung verschwindet erst, wenn man neu beginnt und die Aufgabe ohne geladene Lösung besteht (`SaveState.solutionLoaded` merkt sich das über das Verlassen der Aufgabe hinweg). Wer schon selbst gelöst hat, behält Status und eigenen Baustein.
+- **Verstehen:** Nach dem Lösen zeigt jede Aufgabe ihr Prinzip (`principle`). Sechs Kernaufgaben stellen vorher eine freiwillige Vorhersagefrage (`prediction`).
+- **Optimieren zählt:** Eine eigene, sparsamere Lösung ersetzt den Baustein (`improves`).
+- **Vorzeichen:** „± Vorzeichen“ liest Buswerte im Zweierkomplement; die Bits bleiben gleich.
+- **Spielstand-Sicherung:** Einen unlesbaren Spielstand (z. B. von einer neueren Version) sichert die App, bevor sie speichert; er lässt sich in der Übersicht herunterladen.
 - Das Positionspapier steht in [docs/positionspapier.md](docs/positionspapier.md).
 
 ## In Science & Fun

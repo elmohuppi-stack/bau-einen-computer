@@ -1,3 +1,4 @@
+import { formatValue } from '../engine/format';
 import { nodeSize, pinCounts, pinPos, pinWidth } from '../engine/layout';
 import type { CNode, Library } from '../engine/types';
 
@@ -7,6 +8,8 @@ interface Props {
   /** Signalwert eines Pins (undefined = unbekannt). */
   val: (dir: 'i' | 'o', pin: number) => number | undefined;
   signalView?: boolean;
+  /** Buswerte mit Vorzeichen anzeigen. */
+  signed?: boolean;
   selected?: boolean;
   highlight?: boolean;
   readonly?: boolean;
@@ -26,6 +29,7 @@ export function NodeView({
   lib,
   val,
   signalView,
+  signed = false,
   selected,
   highlight,
   readonly,
@@ -66,7 +70,7 @@ export function NodeView({
             className={`pin-val ${cls(v)}`}
             textAnchor={dir === 'i' ? 'end' : 'start'}
           >
-            {v}
+            {formatValue(v, width, signed)}
           </text>
         )}
       </g>
@@ -111,7 +115,7 @@ export function NodeView({
               textAnchor="middle"
               pointerEvents="none"
             >
-              {v ?? 0}
+              {formatValue(v ?? 0, width, signed)}
             </text>
             <text x={n.x + w - 10} y={n.y + h / 2 + 6} className="bus-minus" textAnchor="middle" pointerEvents="none">
               +
@@ -178,7 +182,7 @@ export function NodeView({
               textAnchor="end"
               pointerEvents="none"
             >
-              {v ?? 0}
+              {formatValue(v ?? 0, width, signed)}
             </text>
           </>
         ) : (
@@ -204,10 +208,10 @@ export function NodeView({
     return (
       <g className={common}>
         <rect x={n.x} y={n.y} width={w} height={h} rx={6} className="node-body" onPointerDown={down}>
-          {!ghost && <title>Konstante – Wert und Breite stellst du rechts ein</title>}
+          {!ghost && <title>Konstante – Wert und Breite stellst du links ein</title>}
         </rect>
         <text x={n.x + w / 2 - 4} y={n.y + h / 2 + 5} textAnchor="middle" className="node-title" pointerEvents="none">
-          {n.value ?? 0}
+          {formatValue(n.value ?? 0, width, signed)}
         </text>
         {pins}
       </g>

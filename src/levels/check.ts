@@ -58,6 +58,17 @@ export function runLevel(circuit: Circuit, lib: Library, level: Level, compiled?
     }
   }
 
+  for (const [type, max] of Object.entries(level.maxParts ?? {})) {
+    const n = circuit.nodes.filter((node) => node.kind === 'COMP' && node.type === type).length;
+    if (n > max) {
+      report.passed = false;
+      report.problems = [
+        ...report.problems,
+        `Du verwendest ${n} × „${lib[type]?.name ?? type}“, erlaubt sind höchstens ${max}.`,
+      ];
+    }
+  }
+
   if (level.maxNand !== undefined) {
     try {
       const n = nandCountOf(circuit, lib);

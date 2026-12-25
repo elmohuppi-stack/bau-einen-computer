@@ -4,8 +4,8 @@ import type { Circuit, Library } from './engine/types';
 import { startCircuit } from './levels/builder';
 import { CHAPTERS, LEVELS, levelById } from './levels/levels';
 import { withLoans } from './levels/loan';
-import { defFromCircuit, defFromLevel } from './levels/progress';
-import { emptySave, exportSave, importSave, loadSave, writeSave, type SaveState } from './storage/db';
+import { applySolved, defFromCircuit, markRestarted, markSolutionLoaded } from './levels/progress';
+import { emptySave, exportSave, importSave, loadBackup, loadSave, writeSave, type SaveState } from './storage/db';
 import { Workspace } from './ui/Workspace';
 
 type Screen = { kind: 'map' } | { kind: 'level'; id: string } | { kind: 'sandbox' };
@@ -15,16 +15,21 @@ export function App() {
   const [screen, setScreen] = useState<Screen>({ kind: 'map' });
   const [loadNotice, setLoadNotice] = useState<string | null>(null);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  /** Unlesbarer Spielstand, der als Datei gerettet werden kann. */
+  const [backup, setBackup] = useState<unknown>(undefined);
   const saveRef = useRef<SaveState | null>(null);
 
   useEffect(() => {
     let alive = true;
-    loadSave().then((result) => {
+    void (async () => {
+      const result = await loadSave();
+      const unreadable = result.unreadable ?? (await loadBackup());
       if (!alive) return;
+      setBackup(unreadable);
       saveRef.current = result.state;
       setSave(result.state);
       setLoadNotice(result.warnings.length ? result.warnings.join(' ') : null);
-    });
+    })();
     return () => {
       alive = false;
     };
@@ -113,30 +118,16 @@ export function App() {
           initial={save.drafts[level.id] ?? level.start ?? startCircuit(level)}
           completed={save.completed.includes(level.id)}
           assisted={save.assisted.includes(level.id)}
-          onAssist={(on, force) =>
-            setSave((s) => {
-              if (!s) return s;
-              const has = s.assisted.includes(level.id);
-              if (on === has) return s;
-              // Eine ohne Hilfe gelöste Aufgabe wird nicht allein durch das Ansehen der Lösung nachträglich markiert.
-              if (on && s.completed.includes(level.id) && !force) return s;
-              return { ...s, assisted: on ? [...s.assisted, level.id] : s.assisted.filter((x) => x !== level.id) };
-            })
-          }
+          solutionLoaded={save.solutionLoaded.includes(level.id)}
+          onSolutionLoaded={() => setSave((s) => s && markSolutionLoaded(s, level.id))}
+          onRestart={() => setSave((s) => s && markRestarted(s, level.id))}
           nextLevel={next}
           onPersist={levelPersist}
           onSolved={(c, independent) =>
-            setSave((s) => {
-              if (!s) return s;
-              const library = level.produces
-                ? { ...s.library, [level.produces.id]: defFromLevel(level, c) }
-                : s.library;
-              const completed = s.completed.includes(level.id) ? s.completed : [...s.completed, level.id];
-              // Erst eine nachweislich eigenständige Lösung entfernt die Markierung „mit Lösung“.
-              const assisted = independent ? s.assisted.filter((id) => id !== level.id) : s.assisted;
-              return { ...s, library, completed, assisted };
-            })
+            setSave((s) => s && applySolved(s, level, c, independent, withLoans(s.library)))
           }
+          prediction={save.predictions[level.id]}
+          onPredict={(choice) => setSave((s) => s && { ...s, predictions: { ...s.predictions, [level.id]: choice } })}
           onBack={() => setScreen({ kind: 'map' })}
           onNext={() => next && setScreen({ kind: 'level', id: next.id })}
         />
@@ -171,7 +162,17 @@ export function App() {
   }
 
   const built = Object.values(save.library);
-  const doneCount = save.completed.length;
+  const doneCount = LEVELS.filter((l) => save.completed.includes(l.id)).length;
+  const producers = LEVELS.filter((l) => l.produces);
+  /** Bausteine, deren Aufgabe nur mit Musterlösung bestanden wurde. */
+  const fromSolution = new Set(producers.filter((l) => save.assisted.includes(l.id)).map((l) => l.produces!.id));
+  const selfBuilt = built.filter((d) => !fromSolution.has(d.id));
+  const loanedLevels = producers.filter((l) => lib[l.produces!.id]?.loaned);
+  /** Den Namen eines Rätselbausteins verrät erst das gelöste Rätsel. */
+  const partName = (id: string) => {
+    const source = producers.find((l) => l.produces!.id === id);
+    return source?.hideExpected && !save.completed.includes(source.id) ? 'Geheimer Baustein' : (lib[id]?.name ?? id);
+  };
 
   return (
     <>
@@ -187,7 +188,12 @@ export function App() {
           </div>
           <div className="progress">
             <span className="big">{doneCount}</span>
-            <span className="muted">/ {LEVELS.length} Aufgaben gelöst</span>
+            <span className="muted">
+              / {LEVELS.length} Aufgaben gelöst
+              <br />
+              {producers.filter((l) => save.library[l.produces!.id] && !save.assisted.includes(l.id)).length} von{' '}
+              {producers.length} Bausteinen selbst gebaut
+            </span>
           </div>
         </header>
 
@@ -215,6 +221,7 @@ export function App() {
                     <div className="level-cards">
                       {levels.map((l) => {
                         const done = save.completed.includes(l.id);
+                        const borrowed = l.palette.filter((id) => lib[id]?.loaned).map(partName);
                         return (
                           <button
                             key={l.id}
@@ -234,8 +241,12 @@ export function App() {
                               <span className="lv-tag assisted">mit Lösung</span>
                             )}
                             {l.produces && (!l.hideExpected || done) && (
-                              <span className="lv-produces">→ {l.produces.name}</span>
+                              <span className="lv-produces">
+                                → {l.produces.name}
+                                {done && !save.assisted.includes(l.id) ? ' (selbst gebaut)' : ''}
+                              </span>
                             )}
+                            {borrowed.length > 0 && <span className="lv-loaned">geliehen: {borrowed.join(', ')}</span>}
                           </button>
                         );
                       })}
@@ -263,13 +274,35 @@ export function App() {
                 <li>
                   <b>NAND</b> <span className="muted small">Grundbaustein (aus Relais)</span>
                 </li>
-                {built.map((d) => (
+              </ul>
+              <h4>Selbst gebaut</h4>
+              <ul className="library">
+                {selfBuilt.map((d) => (
                   <li key={d.id}>
                     <b>{d.name}</b> <span className="muted small">{countGates(d.id, lib)} × NAND</span>
                   </li>
                 ))}
               </ul>
-              {built.length === 0 && <p className="muted small">Gelöste Aufgaben mit eigenem Baustein landen hier.</p>}
+              {selfBuilt.length === 0 && (
+                <p className="muted small">Gelöste Aufgaben mit eigenem Baustein landen hier.</p>
+              )}
+              {built.length > selfBuilt.length && (
+                <>
+                  <h4>Aus der Musterlösung</h4>
+                  <p className="muted small">
+                    {built
+                      .filter((d) => fromSolution.has(d.id))
+                      .map((d) => d.name)
+                      .join(', ')}
+                  </p>
+                </>
+              )}
+              {loanedLevels.length > 0 && (
+                <>
+                  <h4>Noch geliehen</h4>
+                  <p className="muted small">{loanedLevels.map((l) => partName(l.produces!.id)).join(', ')}</p>
+                </>
+              )}
             </div>
             <div className="card">
               <h3>Sicherung</h3>
@@ -281,6 +314,17 @@ export function App() {
                 <button onClick={() => exportSave(save)}>Exportieren</button>
                 <button onClick={() => fileInput.current?.click()}>Importieren</button>
               </div>
+              {backup !== undefined && (
+                <>
+                  <p className="muted small">
+                    Es gibt einen gesicherten Spielstand, den diese Version nicht lesen kann. Du kannst ihn als Datei
+                    aufheben.
+                  </p>
+                  <button className="wide" onClick={() => exportSave(backup)}>
+                    Gesicherten Spielstand herunterladen
+                  </button>
+                </>
+              )}
               <input
                 ref={fileInput}
                 type="file"

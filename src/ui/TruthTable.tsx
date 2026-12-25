@@ -15,11 +15,16 @@ interface Props {
   showActual: boolean;
   /** Soll-Spalten verstecken (Rätselaufgaben). */
   hideExpected?: boolean;
+  /** Darstellung eines Werts, z. B. mit Vorzeichen. */
+  format?: (value: number, dir: 'i' | 'o', index: number) => string;
 }
 
-export function TruthTable({ inputs, outputs, rows, current, onPick, showActual, hideExpected }: Props) {
+export function TruthTable({ inputs, outputs, rows, current, onPick, showActual, hideExpected, format }: Props) {
+  const show = (v: number, dir: 'i' | 'o', i: number) => (format ? format(v, dir, i) : v);
   const hasExpected = rows.some((r) => r.expected) && !hideExpected;
   const hasActual = showActual || !rows.some((r) => r.expected);
+  /** Auch die Farbe verrät Sollwerte: In Rätseln werden falsche Zeilen und Werte nicht markiert. */
+  const markWrong = showActual && !hideExpected;
   const hasStatus = hasExpected && showActual;
   if (inputs.length === 0 && outputs.length === 0) {
     return <p className="muted small">Füge Schalter und Lampen hinzu, um eine Wahrheitstabelle zu erhalten.</p>;
@@ -59,28 +64,28 @@ export function TruthTable({ inputs, outputs, rows, current, onPick, showActual,
             return (
               <tr
                 key={ri}
-                className={`${isCurrent ? 'current' : ''} ${showActual && r.ok === false ? 'bad' : ''}`}
+                className={`${isCurrent ? 'current' : ''} ${markWrong && r.ok === false ? 'bad' : ''}`}
                 onClick={() => onPick(r.inputs)}
                 title="Klicken, um die Schalter so einzustellen"
               >
                 {r.inputs.map((v, i) => (
                   <td key={`i${i}`} className={`bit b${v === 0 ? 0 : 1}`}>
-                    {v}
+                    {show(v, 'i', i)}
                   </td>
                 ))}
                 {hasExpected &&
                   r.expected?.map((v, i) => (
                     <td key={`e${i}`} className={`bit b${v === 0 ? 0 : 1} sep${i === 0 ? ' first' : ''}`}>
-                      {v === null ? '–' : v}
+                      {v === null ? '–' : show(v, 'o', i)}
                     </td>
                   ))}
                 {hasActual &&
                   r.actual.map((v, i) => (
                     <td
                       key={`a${i}`}
-                      className={`bit b${v === 0 ? 0 : 1} ${i === 0 ? 'first' : ''} ${showActual && r.expected && r.expected[i] !== null && r.expected[i] !== v ? 'wrong' : ''}`}
+                      className={`bit b${v === 0 ? 0 : 1} ${i === 0 ? 'first' : ''} ${markWrong && r.expected && r.expected[i] !== null && r.expected[i] !== v ? 'wrong' : ''}`}
                     >
-                      {v}
+                      {show(v, 'o', i)}
                     </td>
                   ))}
                 {hasStatus && <td className="status">{r.ok ? '✓' : '✗'}</td>}

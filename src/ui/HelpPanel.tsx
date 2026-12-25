@@ -1,3 +1,4 @@
+import { formatValue } from '../engine/format';
 import type { Circuit, Library } from '../engine/types';
 import type { TestReport } from '../engine/validate';
 import { diagnose } from '../levels/diagnose';
@@ -13,6 +14,13 @@ interface Props {
   stable: boolean;
   /** Wurde in dieser Aufgabe schon mindestens einmal geprüft? */
   attempted: boolean;
+  /** Gehört `report` zu einer gerade geprüften Schaltung? Vorher werden keine Sollwerte genannt. */
+  checked: boolean;
+  /** Aufgabe schon gelöst: Dann darf auch beim Rätsel das Prinzip erscheinen. */
+  completed?: boolean;
+  signed?: boolean;
+  /** Schon eigenständig gelöst: Die Musterlösung ändert dann nichts am Status. */
+  solvedAlone?: boolean;
   onPickRow: (row: number[]) => void;
   onLoadSolution: () => void;
 }
@@ -29,6 +37,10 @@ export function HelpPanel({
   lib,
   stable,
   attempted,
+  checked,
+  completed,
+  signed = false,
+  solvedAlone,
   onPickRow,
   onLoadSolution,
 }: Props) {
@@ -52,15 +64,17 @@ export function HelpPanel({
     const unconnected = level.outputs.filter((p) => !circuit.wires.some((w) => w.to.node === `out_${p.name}`));
     if (unconnected.length)
       items.push(<li key="out">Nicht angeschlossen: Ausgang {unconnected.map((p) => p.name).join(', ')}.</li>);
-    if (!level.hideExpected) {
-      for (const d of diagnose(report, level)) items.push(<li key={d}>{d}</li>);
+    if (!checked) {
+      items.push(<li key="check">Prüfe deine Schaltung, dann siehst du, wo sie noch abweicht.</li>);
+    } else if (!level.hideExpected) {
+      for (const d of diagnose(report, level, signed)) items.push(<li key={d}>{d}</li>);
       const fail = report.rows.find((r) => !r.ok);
       if (fail) {
-        const ins = level.inputs.map((p, i) => `${p.name}=${fail.inputs[i]}`).join(', ');
+        const ins = level.inputs.map((p, i) => `${p.name}=${formatValue(fail.inputs[i], p.width, signed)}`).join(', ');
         const wrong = level.outputs
           .map((p, i) =>
             fail.expected[i] !== null && fail.expected[i] !== fail.actual[i]
-              ? `${p.name} sollte ${fail.expected[i]} sein, ist aber ${fail.actual[i]}`
+              ? `${p.name} sollte ${formatValue(fail.expected[i]!, p.width, signed)} sein, ist aber ${formatValue(fail.actual[i], p.width, signed)}`
               : null,
           )
           .filter(Boolean)
@@ -90,7 +104,7 @@ export function HelpPanel({
         </li>,
       );
     }
-    if (items.length === 0) items.push(<li key="ok">Keine Fehler gefunden – prüfe deine Schaltung!</li>);
+    if (items.length === 0) items.push(<li key="ok">Keine Fehler gefunden.</li>);
     return <ul>{items}</ul>;
   };
 
@@ -116,7 +130,7 @@ export function HelpPanel({
         <div className="tier">
           <h4>3 · {TIERS[2]}</h4>
           <p>
-            {level.hideExpected
+            {level.hideExpected && !completed
               ? 'Das Prinzip bleibt im Rätsel verborgen. Beobachte weiter, was der geheime Baustein tut, und vergleiche die Ausgänge.'
               : level.principle}
           </p>
@@ -126,15 +140,20 @@ export function HelpPanel({
         <div className="tier">
           <h4>4 · {TIERS[3]}</h4>
           <p>
-            Du kannst eine Musterlösung laden. Deine aktuelle Schaltung lässt sich mit ↶ wiederherstellen. Die Aufgabe
-            zählt dann als „mit Lösung“ gelöst; erst wenn du sie später ohne geladene Lösung schaffst, gilt sie als
-            eigenständig gelöst.
+            Du kannst eine Musterlösung laden. Deine aktuelle Schaltung lässt sich mit ↶ wiederherstellen.{' '}
+            {solvedAlone
+              ? 'Du hast die Aufgabe schon selbst gelöst, das bleibt so.'
+              : 'Die Aufgabe zählt dann als „mit Lösung“ gelöst; erst wenn du neu beginnst und sie ohne geladene Lösung schaffst, gilt sie als eigenständig gelöst.'}
           </p>
           <button
             onClick={() => {
               const confirmed =
                 typeof window === 'undefined' ||
-                window.confirm('Möchtest du die Musterlösung sehen? Die Aufgabe wird dann als „mit Lösung“ markiert.');
+                window.confirm(
+                  solvedAlone
+                    ? 'Möchtest du die Musterlösung sehen?'
+                    : 'Möchtest du die Musterlösung sehen? Die Aufgabe wird dann als „mit Lösung“ markiert.',
+                );
               if (confirmed) onLoadSolution();
             }}
           >

@@ -1,4 +1,5 @@
 import type { Level } from './levels';
+import { formatValue } from '../engine/format';
 import type { TestReport } from '../engine/validate';
 
 /** Wahrheitstabellen bekannter Gatter, Zeilenreihenfolge (a,b) = 00, 01, 10, 11. */
@@ -25,7 +26,7 @@ const GATES2: Record<string, string> = {
  * Sucht nach einer verständlichen Erklärung, warum eine Schaltung falsch rechnet.
  * Gibt kurze Sätze zurück, die direkt dem Spieler gezeigt werden.
  */
-export function diagnose(report: TestReport, level: Level): string[] {
+export function diagnose(report: TestReport, level: Level, signed = false): string[] {
   if (report.kind !== 'comb' || report.passed || report.rows.length === 0) return [];
   const out: string[] = [];
   const allBits = level.inputs.every((p) => p.width === 1);
@@ -37,7 +38,7 @@ export function diagnose(report: TestReport, level: Level): string[] {
 
     if (rows.every((r) => r.actual[o] === first)) {
       out.push(
-        `Der Ausgang ${port.name} zeigt immer ${first}, egal was du an den Schaltern einstellst. Er ist wohl nicht richtig angeschlossen.`,
+        `Der Ausgang ${port.name} zeigt immer ${formatValue(first, port.width, signed)}, egal was du an den Schaltern einstellst. Er ist wohl nicht richtig angeschlossen.`,
       );
       return;
     }

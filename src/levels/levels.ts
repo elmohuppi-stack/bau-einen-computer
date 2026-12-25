@@ -2,6 +2,14 @@ import type { Spec } from '../engine/validate';
 import { bits, bus, type Circuit, type Port } from '../engine/types';
 import { buildSolution } from './builder';
 
+export interface Prediction {
+  question: string;
+  choices: string[];
+  /** Index der richtigen Antwort. */
+  correct: number;
+  explain: string;
+}
+
 export interface Level {
   id: string;
   chapter: string;
@@ -20,13 +28,28 @@ export interface Level {
   /** Bausteine, die in dieser Aufgabe zur Verfügung stehen. "CONST" steht für die Konstante. */
   palette: string[];
   /** Nach dem Lösen wird die Schaltung als neuer Baustein gespeichert. */
-  produces?: { id: string; name: string; symbol?: string; description: string };
+  produces?: {
+    id: string;
+    name: string;
+    symbol?: string;
+    description: string;
+    /** Anschlüsse des Bausteins, falls sie anders heißen oder anders sortiert sind als die Eingänge der Aufgabe. */
+    pins?: { name: string; from: string }[];
+  };
+  /** Baustein, den eine eigenständige Lösung ersetzt, wenn sie sparsamer ist (Optimierungsaufgaben). */
+  improves?: string;
   /** Nach dem Lösen wird ein fertiger Grundbaustein vorgestellt, den der Spieler gerade selbst nachgebaut hat. */
   unlocks?: { name: string; text: string };
   /** Startschaltung, wenn die Aufgabe nicht bei null beginnt (Reparaturaufgaben). */
   start?: Circuit;
   /** Höchstzahl an NAND-Gattern (Optimierungsaufgaben). */
   maxNand?: number;
+  /** Höchstzahl einzelner Bausteine auf der obersten Ebene. */
+  maxParts?: Record<string, number>;
+  /** Zahlen zu Beginn mit Vorzeichen anzeigen (Zweierkomplement). */
+  signed?: boolean;
+  /** Freiwillige Frage vor dem Bauen; aufgelöst wird sie nach dem Lösen. */
+  prediction?: Prediction;
   /** Die Soll-Spalten der Wahrheitstabelle verstecken (Rätselaufgaben). */
   hideExpected?: boolean;
   /** Bausteine, die in dieser Aufgabe nicht verwendet werden dürfen (z. B. MYSTERY im Rätsel). */
@@ -122,7 +145,7 @@ export const LEVELS: Level[] = [
     ...ioLamp2,
     spec: { type: 'expr', outputs: { L: 'a & b' } },
     palette: ['VCC', 'RELAY'],
-    hint: 'Quelle → Relais 1 → Relais 2 → Lampe. Die Spule von Relais 1 hängt an a, die von Relais 2 an b.',
+    hint: 'Verfolge den Strom von der Quelle zur Lampe: An welchen zwei Stellen darf ihn ein Schalter aufhalten? Eine Spule schaltet nur, sie liefert der Lampe keinen Strom.',
     principle:
       'Bei einer Reihenschaltung muss der Strom durch alle Schalter. Fällt einer aus, ist der Weg unterbrochen. Das ist die Logik UND (AND).',
     solution: buildSolution(ioLamp2, (b) => {
@@ -148,7 +171,7 @@ export const LEVELS: Level[] = [
     ...ioLamp2,
     spec: { type: 'expr', outputs: { L: 'a | b' } },
     palette: ['VCC', 'RELAY', 'JOIN'],
-    hint: 'Die Quelle speist zwei Relais, eines mit Spule a, eines mit Spule b. Ihre Ausgänge laufen in die Zusammenführung, die zur Lampe führt.',
+    hint: 'Baue zuerst einen Weg, der nur auf a hört, dann einen zweiten, der nur auf b hört. Wo treffen sich beide?',
     principle: 'Bei einer Parallelschaltung reicht ein offener Weg. Das ist die Logik ODER (OR).',
     solution: buildSolution(ioLamp2, (b) => {
       const v = b.add('VCC', 130, 230);
@@ -177,7 +200,7 @@ export const LEVELS: Level[] = [
     outputs: bits('out'),
     spec: { type: 'expr', outputs: { out: '~in' } },
     palette: ['VCC', 'RELAY_NC'],
-    hint: 'Quelle → Öffner → Lampe. Die Spule des Öffners hängt am Schalter.',
+    hint: 'Was soll passieren, solange der Schalter aus ist? Welcher Anschluss des Öffners entscheidet, ob Strom durchkommt?',
     principle: 'Ein Öffner kehrt ein Signal um. Aus 1 wird 0 und aus 0 wird 1. Das ist die Logik NICHT (NOT).',
     solution: buildSolution({ inputs: bits('in'), outputs: bits('out') }, (b) => {
       const v = b.add('VCC', 130, 180);
@@ -193,18 +216,25 @@ export const LEVELS: Level[] = [
     title: 'Das NAND-Gatter',
     story: [
       'Jetzt kombinierst du, was du kannst. Ein NAND-Gatter („Nicht-Und“) ist das Gegenteil von UND: Die Lampe leuchtet immer, außer wenn beide Schalter an sind.',
-      'Überlege: Wann ist der Weg offen, wenn zwei Öffner nebeneinander (parallel) liegen?',
-      'Das NAND ist ein besonderer Baustein: Aus ihm kann man alle anderen Gatter bauen. Wenn du es aus Relais gebaut hast, bekommst du es als fertigen Baustein – und baust ab jetzt alles andere daraus.',
+      'Dunkel ist es also nur in einem einzigen Fall. Welche Relais lassen in allen anderen Fällen mindestens einen Weg offen?',
+      'Das NAND ist ein besonderer Baustein: Aus ihm kann man alle anderen Gatter bauen. Wenn du es aus Relais gebaut hast, bekommst du es als fertigen Baustein und baust ab jetzt alles andere daraus.',
     ],
     goal: 'Die Lampe soll leuchten, außer wenn beide Schalter a und b eingeschaltet sind.',
     ...io2,
     spec: { type: 'expr', outputs: { out: '~(a & b)' } },
+    prediction: {
+      question:
+        'Beide Schalter sind an. Wie viele Öffner lassen dann noch Strom durch, wenn an jedem Schalter einer hängt?',
+      choices: ['beide', 'einer', 'keiner'],
+      correct: 2,
+      explain: 'Ein Öffner sperrt, sobald seine Spule Strom bekommt. Sind beide Schalter an, sperren beide.',
+    },
     palette: ['VCC', 'RELAY', 'RELAY_NC', 'JOIN'],
     unlocks: {
       name: 'NAND',
       text: 'Ab jetzt steht dir das NAND als fertiger Baustein zur Verfügung. Doppelklicke später darauf, um sein Relais-Innenleben zu sehen.',
     },
-    hint: 'Zwei Öffner parallel: Der Strom kommt an, sobald a aus ist ODER b aus ist. Beide Öffner bekommen Strom von der Quelle.',
+    hint: 'Ein Öffner an a lässt Strom durch, solange a aus ist. Was brauchst du noch, damit auch „b ist aus“ allein genügt?',
     principle: 'NAND = NICHT(a UND b) = (NICHT a) ODER (NICHT b). Zwei parallele Öffner bauen genau das.',
     solution: buildSolution(io2, (b) => {
       const v = b.add('VCC', 130, 230);
@@ -228,7 +258,7 @@ export const LEVELS: Level[] = [
     title: 'NOT – der Umkehrer',
     story: [
       'Dein erstes Gatter aus dem fertigen NAND: NOT kehrt ein Signal um. Aus 0 wird 1, aus 1 wird 0.',
-      'Du hast nur ein NAND zur Verfügung. Ein Ausgang darf mit mehreren Eingängen verbunden werden.',
+      'Ein NAND hat zwei Eingänge, du hast aber nur ein Signal. Was machst du mit dem zweiten Eingang? Ein Ausgang darf mit mehreren Eingängen verbunden werden.',
       'Wenn deine Schaltung alle Tests besteht, wird sie zu einem neuen Baustein „NOT“ in deiner Bibliothek.',
     ],
     goal: 'out soll immer das Gegenteil von in sein.',
@@ -237,7 +267,7 @@ export const LEVELS: Level[] = [
     spec: { type: 'expr', outputs: { out: '~in' } },
     palette: ['NAND'],
     produces: { id: 'NOT', name: 'NOT', symbol: '1', description: 'Kehrt das Signal um.' },
-    hint: 'Führe das Signal in auf beide Eingänge desselben NAND.',
+    hint: 'Ein NAND liefert nur dann 0, wenn beide Eingänge 1 sind. Was kommt heraus, wenn beide Eingänge immer gleich sind?',
     principle: 'Sind beide Eingänge eines NAND gleich, gilt: NAND(x, x) = NICHT(x UND x) = NICHT x.',
     solution: buildSolution({ inputs: bits('in'), outputs: bits('out') }, (b) => {
       const g = b.add('NAND', 330, 250);
@@ -283,9 +313,9 @@ export const LEVELS: Level[] = [
     spec: { type: 'expr', outputs: { out: 'a | b' } },
     palette: ['NAND', 'NOT', 'AND'],
     produces: { id: 'OR', name: 'OR', symbol: '≥1', description: 'Liefert 1, wenn mindestens ein Eingang 1 ist.' },
-    hint: 'Kehre zuerst beide Eingänge mit je einem NOT um und führe sie dann in ein NAND.',
+    hint: 'Ein NAND liefert 1, sobald mindestens ein Eingang 0 ist. OR soll 1 liefern, sobald mindestens ein Eingang 1 ist. Was muss vorher mit a und b passieren?',
     principle:
-      'De Morgan: a ODER b = NICHT(NICHT a UND NICHT b). Ein NAND mit umgekehrten Eingängen ist also ein OR. Genau so hast du es vorhin mit den Öffnern gebaut.',
+      'De Morgan: a ODER b = NICHT(NICHT a UND NICHT b). Ein NAND mit umgekehrten Eingängen ist also ein OR. Beim NAND aus zwei Öffnern kam (NICHT a) ODER (NICHT b) heraus. Kehrst du a und b vorher um, heben sich die Umkehrungen auf und a ODER b bleibt übrig.',
     solution: buildSolution(io2, (b) => {
       const na = b.add('NOT', 230, 190);
       const nb = b.add('NOT', 230, 300);
@@ -308,9 +338,15 @@ export const LEVELS: Level[] = [
     goal: 'out = 1 genau dann, wenn a und b unterschiedlich sind.',
     ...io2,
     spec: { type: 'expr', outputs: { out: 'a ^ b' } },
+    prediction: {
+      question: 'Du schließt beide Eingänge eines XOR an denselben Schalter an. Was kommt heraus?',
+      choices: ['immer 0', 'immer 1', 'dasselbe wie der Schalter'],
+      correct: 0,
+      explain: 'Beide Eingänge sind dann immer gleich, und XOR liefert nur bei Unterschieden eine 1.',
+    },
     palette: ['NAND', 'NOT', 'AND', 'OR'],
     produces: { id: 'XOR', name: 'XOR', symbol: '=1', description: 'Liefert 1, wenn die Eingänge verschieden sind.' },
-    hint: 'Kombiniere zwei Bedingungen mit AND: „mindestens einer ist 1“ (OR) und „nicht beide sind 1“ (NAND).',
+    hint: 'Sage es in Worten: „Mindestens einer ist 1, aber nicht beide.“ Für jede Hälfte dieses Satzes hast du schon ein Gatter.',
     principle: 'a XOR b = (a ODER b) UND NICHT(a UND b).',
     solution: buildSolution(io2, (b) => {
       const o = b.add('OR', 250, 170);
@@ -332,16 +368,17 @@ export const LEVELS: Level[] = [
     tag: 'Optimieren',
     optional: true,
     story: [
-      'Dein XOR aus der letzten Aufgabe braucht insgesamt 6 NAND-Gatter. Schaltungsbauer sparen gern: Weniger Gatter bedeuten weniger Platz, weniger Strom und eine schnellere Schaltung.',
+      'Aus OR, NAND und AND gebaut braucht ein XOR insgesamt 6 NAND-Gatter. Schaltungsbauer sparen gern: Weniger Gatter bedeuten weniger Platz, weniger Strom und oft eine schnellere Schaltung.',
       'Es geht mit nur 4 NAND-Gattern. Die Kunst: Ein Zwischenergebnis darf mehrfach verwendet werden.',
-      'Das ist eine Zusatzaufgabe. Du kannst sie überspringen und später zurückkommen.',
+      'Schaffst du es selbst, ersetzt dein sparsames XOR das alte. Alle deine Bausteine, in denen XOR steckt, werden dann mit kleiner. Das ist eine Zusatzaufgabe, du kannst sie auch überspringen.',
     ],
     goal: 'Baue ein XOR aus höchstens 4 NAND-Gattern.',
     ...io2,
     spec: { type: 'expr', outputs: { out: 'a ^ b' } },
     maxNand: 4,
+    improves: 'XOR',
     palette: ['NAND'],
-    hint: 'Beginne mit x = NAND(a, b). Dieses x geht noch zweimal weiter: in NAND(a, x) und in NAND(b, x). Ein letztes NAND führt diese beiden zusammen.',
+    hint: 'Beginne mit NAND(a, b). Dieses Zwischenergebnis hilft dir zweimal: einmal zusammen mit a und einmal zusammen mit b.',
     principle:
       'Optimieren heißt, Teilergebnisse wiederzuverwenden. Das Zwischenergebnis NAND(a, b) steckt in beiden Hälften des XOR.',
     solution: buildSolution(io2, (b) => {
@@ -381,11 +418,16 @@ export const LEVELS: Level[] = [
       id: 'MUX',
       name: 'Multiplexer',
       symbol: 'MUX',
-      description: 'Wählt aus: Ist a = 1, kommt b heraus, sonst c.',
+      description: 'Wählt aus: sel = 0 → a, sel = 1 → b.',
+      pins: [
+        { name: 'sel', from: 'a' },
+        { name: 'a', from: 'c' },
+        { name: 'b', from: 'b' },
+      ],
     },
     hint: 'Schau, was passiert, wenn a = 0 ist, und was, wenn a = 1 ist. Welcher der beiden anderen Eingänge kommt jeweils heraus?',
     principle:
-      'Ein Multiplexer (MUX) ist eine Weiche: Ein Steuersignal (hier a) wählt, welcher von zwei Eingängen durchgelassen wird. out = (a UND b) ODER (NICHT a UND c).',
+      'Der geheime Baustein ist ein Multiplexer (MUX), eine Weiche: Das Steuersignal a wählt, welcher der beiden anderen Eingänge durchkommt. out = (a UND b) ODER (NICHT a UND c). In deiner Bibliothek heißen die Anschlüsse ab jetzt sel, a und b: Bei sel = 0 kommt a heraus, bei sel = 1 kommt b.',
     solution: buildSolution({ inputs: bits('a', 'b', 'c'), outputs: bits('out') }, (b) => {
       const n = b.add('NOT', 190, 70);
       const t1 = b.add('AND', 330, 150);
@@ -408,9 +450,9 @@ export const LEVELS: Level[] = [
     chapter: 'binary',
     title: 'Bits sichtbar machen',
     story: [
-      'Ein einzelnes Bit kennt nur 0 und 1. Mit mehreren Bits kannst du größere Zahlen darstellen – so wie du im Dezimalsystem mit Ziffern an Stellen Zahlen schreibst. Dort ist jede Stelle zehnmal so viel wert wie die rechts davon: 1, 10, 100, …',
+      'Ein einzelnes Bit kennt nur 0 und 1. Größere Zahlen schreibst du mit mehreren Stellen. Im Dezimalsystem ist jede Stelle zehnmal so viel wert wie die rechts davon: 1, 10, 100, …',
       'Im Binärsystem ist jede Stelle doppelt so viel wert: 1, 2, 4, 8, … Die Binärzahl 1011 bedeutet also 8 + 0 + 2 + 1 = 11. Mit 4 Bit passen die Zahlen von 0 bis 15 hinein.',
-      'Links ist ein Zahlen-Schalter n mit 4 Bit. Klicke rechts im Schalter für +1, links für −1, und beobachte: Dezimal 5 ist binär 0101. Zerlege den Bus mit einem Teiler und zeige jedes Bit auf einer eigenen Lampe an: b0 hat den Wert 1, b1 den Wert 2, b2 den Wert 4 und b3 den Wert 8.',
+      'Links ist ein Zahlen-Schalter n mit 4 Bit. Klicke darin auf + oder −. Zerlege seinen Bus mit einem Teiler und zeige jedes Bit auf einer eigenen Lampe. Stelle danach 5, 10 und 15 ein: Welche Lampen leuchten, und warum?',
     ],
     goal: 'Zeige die vier Bits von n auf den Lampen b0 bis b3. b0 ist das niederwertigste Bit (Wert 1).',
     inputs: [bus('n', 4)],
@@ -420,7 +462,7 @@ export const LEVELS: Level[] = [
       outputs: { b0: 'n & 1', b1: '(n >> 1) & 1', b2: '(n >> 2) & 1', b3: '(n >> 3) & 1' },
     },
     palette: ['SPLIT:4:1'],
-    hint: 'Ein Teiler hat einen Eingang für den Bus und einen Ausgang pro Bit. Verbinde Ausgang b0 mit der Lampe b0 usw.',
+    hint: 'Der Teiler hat für jedes Bit einen Ausgang. b0 ist das Bit mit dem kleinsten Wert.',
     principle:
       'Ein Bus ist ein Bündel aus Einzelleitungen. Die Wertigkeit der Bits verdoppelt sich von rechts nach links: 1, 2, 4, 8, 16, …',
     solution: buildSolution({ inputs: [bus('n', 4)], outputs: bits('b0', 'b1', 'b2', 'b3') }, (b) => {
@@ -435,19 +477,53 @@ export const LEVELS: Level[] = [
     title: 'Aus Bits wird eine Zahl',
     story: [
       'Jetzt umgekehrt: Vier einzelne Schalter sollen zusammen eine Zahl ergeben. Ein Bündler fasst Einzelleitungen zu einem Bus zusammen.',
-      'Schalte b0 und b3 ein. Welche Zahl kommt heraus? Rechne nach: 8 + 1 = 9.',
+      'Wenn alles verbunden ist: Welche Schalter brauchst du für die 9? Und welche für die 14? Rechne erst, schalte dann.',
     ],
     goal: 'n soll die Zahl sein, die die Schalter b0 (Wert 1), b1 (2), b2 (4) und b3 (8) darstellen.',
     inputs: bits('b0', 'b1', 'b2', 'b3'),
     outputs: [bus('n', 4)],
     spec: { type: 'expr', outputs: { n: 'b0 + 2*b1 + 4*b2 + 8*b3' } },
     palette: ['MERGE:4:1'],
-    hint: 'Der Bündler hat vier Eingänge b0 bis b3 und einen Bus-Ausgang. Verbinde Schalter b0 mit Eingang b0 usw.',
+    hint: 'Am Bündler zählt der Eingang b0 eins und b3 acht. Welcher Schalter gehört wohin?',
     principle: 'Der Wert einer Binärzahl ist die Summe der Wertigkeiten aller eingeschalteten Bits.',
     solution: buildSolution({ inputs: bits('b0', 'b1', 'b2', 'b3'), outputs: [bus('n', 4)] }, (b) => {
       const m = b.add('MERGE:4:1', 330, 200);
       for (let i = 0; i < 4; i++) b.wire(`in:b${i}`, 0, m, i);
       b.wire(m, 0, 'out:n', 0);
+    }),
+  },
+  {
+    id: 'lock',
+    chapter: 'binary',
+    title: 'Das Zahlenschloss',
+    story: [
+      'Eine Tür hat ein Schloss mit einem Zahlen-Schalter von 0 bis 15. Sie soll sich nur bei der richtigen Zahl öffnen: der 13.',
+      'Deine Schaltung sieht aber keine 13, sondern nur vier Bits. Rechne zuerst auf Papier: Welche Stellen (8, 4, 2, 1) ergeben zusammen 13?',
+      'Pass auf, dass sich die Tür nicht auch bei der 15 öffnet.',
+    ],
+    goal: 'auf soll nur dann 1 sein, wenn n = 13 ist.',
+    inputs: [bus('n', 4)],
+    outputs: bits('auf'),
+    spec: { type: 'expr', outputs: { auf: 'n == 13' } },
+    palette: ['SPLIT:4:1', 'NOT', 'AND'],
+    hint: 'Manche Bits müssen 1 sein, damit die Tür aufgeht. Aber mindestens eines muss 0 sein. Wie fragst du „ist dieses Bit 0?“ ab?',
+    principle:
+      '13 ist binär 1101, denn 8 + 4 + 1 = 13. Eine Zahl erkennt man, indem man jedes Bit einzeln prüft: Einsen direkt, Nullen mit NOT, und AND verlangt, dass alles zugleich stimmt. Genauso findet ein Computer später die richtige Speicheradresse.',
+    solution: buildSolution({ inputs: [bus('n', 4)], outputs: bits('auf') }, (b) => {
+      const sp = b.add('SPLIT:4:1', 150, 200);
+      const n = b.add('NOT', 290, 210);
+      const a1 = b.add('AND', 420, 130);
+      const a2 = b.add('AND', 420, 290);
+      const a3 = b.add('AND', 550, 210);
+      b.wire('in:n', 0, sp, 0);
+      b.wire(sp, 1, n, 0);
+      b.wire(sp, 0, a1, 0);
+      b.wire(n, 0, a1, 1);
+      b.wire(sp, 2, a2, 0);
+      b.wire(sp, 3, a2, 1);
+      b.wire(a1, 0, a3, 0);
+      b.wire(a2, 0, a3, 1);
+      b.wire(a3, 0, 'out:auf', 0);
     }),
   },
 
@@ -465,9 +541,16 @@ export const LEVELS: Level[] = [
     inputs: bits('a', 'b'),
     outputs: bits('sum', 'carry'),
     spec: { type: 'expr', outputs: { sum: 'a ^ b', carry: 'a & b' } },
+    prediction: {
+      question: 'Können sum und carry gleichzeitig 1 sein?',
+      choices: ['ja, bei 1 + 1', 'nein, nie'],
+      correct: 1,
+      explain:
+        '1 + 1 ist binär 10: Der Übertrag ist 1, die Einerstelle aber 0. 11 wäre 3, und so viel ergeben zwei einzelne Bits nie.',
+    },
     palette: ['NAND', 'NOT', 'AND', 'OR', 'XOR'],
     produces: { id: 'HA', name: 'Halbaddierer', symbol: 'HA', description: 'Addiert zwei Bits zu Summe und Übertrag.' },
-    hint: 'sum ist genau die Wahrheitstabelle von XOR, carry die von AND. Beide Gatter bekommen a und b.',
+    hint: 'Vergleiche jede Ausgangsspalte einzeln mit den Gattern, die du schon hast. Für jede Spalte reicht ein einziges.',
     principle: 'Die Summe zweier Bits ist 1, wenn genau eines 1 ist (XOR). Ein Übertrag entsteht nur bei 1+1 (AND).',
     solution: buildSolution({ inputs: bits('a', 'b'), outputs: bits('sum', 'carry') }, (b) => {
       const x = b.add('XOR', 360, 170);
@@ -494,7 +577,7 @@ export const LEVELS: Level[] = [
     spec: { type: 'expr', outputs: { sum: 'a ^ b ^ c', carry: '(a & b) | (a & c) | (b & c)' } },
     palette: ['NAND', 'NOT', 'AND', 'OR', 'XOR', 'HA'],
     produces: { id: 'FA', name: 'Volladdierer', symbol: 'VA', description: 'Addiert drei Bits zu Summe und Übertrag.' },
-    hint: 'Ein Halbaddierer addiert a und b. Ein zweiter addiert dessen Summe und c. Die beiden Überträge verknüpfst du mit OR.',
+    hint: 'Rechne in zwei Schritten: erst a + b, dann das Ergebnis + c. Überlege danach: Kann in beiden Schritten zugleich ein Übertrag entstehen?',
     principle:
       'a + b + c kann man in zwei Schritten rechnen: (a + b) + c. Es kann höchstens in einem der beiden Schritte ein Übertrag entstehen.',
     solution: buildSolution({ inputs: bits('a', 'b', 'c'), outputs: bits('sum', 'carry') }, (b) => {
@@ -516,13 +599,19 @@ export const LEVELS: Level[] = [
     chapter: 'arith',
     title: '4-Bit-Addierer',
     story: [
-      'Jetzt wird es ernst: Dein Computer soll zwei Zahlen von 0 bis 15 addieren. Jede Zahl besteht aus 4 Bit und läuft über eine dicke Leitung, einen Bus. Der Schalter a zeigt die Zahl als Dezimalwert; klicke links für −1 und rechts für +1.',
-      'Mit einem Teiler zerlegst du den Bus in einzelne Bits (b0 ist das niederwertigste mit Wert 1, b3 das höchstwertige mit Wert 8), mit einem Bündler fügst du Bits wieder zu einem Bus zusammen.',
-      'Reihe vier Volladdierer hintereinander: Der Übertrag jeder Stelle wird an die nächste weitergereicht – genau wie beim schriftlichen Addieren. Ein unverbundener Eingang hat immer den Wert 0.',
+      'Jetzt wird es ernst: Dein Computer soll zwei Zahlen von 0 bis 15 addieren. Jede Zahl besteht aus 4 Bit und läuft über eine dicke Leitung, einen Bus.',
+      'Mit einem Teiler zerlegst du den Bus in einzelne Bits, mit einem Bündler fügst du Bits wieder zu einem Bus zusammen.',
+      'Denke an das schriftliche Addieren: Du rechnest Stelle für Stelle von rechts nach links und nimmst den Übertrag mit. Wie viele Volladdierer brauchst du, und wohin geht ihr Übertrag? Ein unverbundener Eingang hat immer den Wert 0.',
     ],
     goal: 'Berechne s = a + b + cin. cout ist der Übertrag aus der obersten Stelle (Wert 16).',
     ...ADD4_IO,
     spec: { type: 'expr', outputs: { s: 'a + b + cin', cout: '(a + b + cin) >> 4' } },
+    prediction: {
+      question: 'a = 15, b = 1. Was zeigt s?',
+      choices: ['16', '15', '0'],
+      correct: 2,
+      explain: '16 passt nicht in 4 Bit. s springt auf 0, und cout meldet den Übertrag mit dem Wert 16.',
+    },
     palette: ['NAND', 'NOT', 'AND', 'OR', 'XOR', 'HA', 'FA', 'SPLIT:4:1', 'MERGE:4:1'],
     produces: {
       id: 'ADD4',
@@ -530,7 +619,7 @@ export const LEVELS: Level[] = [
       symbol: '+4',
       description: 'Addiert zwei 4-Bit-Zahlen mit Übertrag.',
     },
-    hint: 'Teile a und b in je 4 Bits. Volladdierer i bekommt ai und bi. Sein carry geht in den Eingang c des Volladdierers i+1; beim ersten kommt c aus cin. Die vier Summenbits fügst du mit einem Bündler wieder zu s zusammen.',
+    hint: 'Baue zuerst nur die Stelle mit dem Wert 1 und probiere sie mit kleinen Zahlen aus. Entsteht dabei ein Übertrag, gehört er zur nächsthöheren Stelle.',
     principle:
       'Ripple-Carry-Addierer: Wie beim schriftlichen Addieren wird Stelle für Stelle addiert und der Übertrag weitergereicht. Ein Bus ist nur eine praktische Bündelung von Einzelleitungen.',
     solution: add4Circuit(false),
@@ -551,7 +640,7 @@ export const LEVELS: Level[] = [
     spec: { type: 'expr', outputs: { s: 'a + b + cin', cout: '(a + b + cin) >> 4' } },
     start: add4Circuit(true),
     palette: ['FA', 'SPLIT:4:1', 'MERGE:4:1'],
-    hint: 'Probiere 3 + 1 und 7 + 1. Bei welchem Volladdierer geht der Übertrag verloren? Offene Eingänge werden dir bei der Hilfe rot markiert. Prüfe außerdem, ob die Summenbits an der richtigen Stelle im Bündler ankommen.',
+    hint: 'Probiere 3 + 1 und 7 + 1, danach 4 + 0 und 8 + 0. Bei welcher Stelle geht es schief? Schau dir dort an, was hineingeht und wohin das Ergebnis läuft.',
     principle:
       'Beim Debuggen grenzt man den Fehler ein: Welche Eingaben sind falsch, welche richtig? Daraus ergibt sich, welcher Teil der Schaltung beteiligt ist.',
     solution: add4Circuit(false),
@@ -561,8 +650,8 @@ export const LEVELS: Level[] = [
     chapter: 'arith',
     title: '16-Bit-Addierer',
     story: [
-      'Dein 4-Bit-Addierer ist jetzt ein Baustein. Vier davon hintereinander ergeben einen Addierer für Zahlen bis 65535 – ohne dass du eine einzige weitere Gatter-Verbindung ziehen musst.',
-      'Ein Teiler 16→4×4 zerlegt einen 16-Bit-Bus in vier 4-Bit-Teile. Der Übertrag wandert von einem 4-Bit-Addierer zum nächsten.',
+      'Dein 4-Bit-Addierer ist jetzt ein Baustein. Mit mehreren davon addierst du Zahlen bis 65535, ohne dich noch um einzelne Gatter zu kümmern.',
+      'Ein Teiler 16→4×4 zerlegt einen 16-Bit-Bus in vier 4-Bit-Teile. Was müssen sich die Addierer untereinander weitersagen?',
       'Doppelklicke später auf einen Baustein, um seine innere Schaltung zu sehen. Schicht für Schicht erreichst du die NAND-Gatter und darunter die Relais.',
     ],
     goal: 'Berechne s = a + b + cin für 16-Bit-Zahlen. cout ist der Übertrag aus der obersten Stelle.',
@@ -576,7 +665,7 @@ export const LEVELS: Level[] = [
       symbol: '+16',
       description: 'Addiert zwei 16-Bit-Zahlen mit Übertrag.',
     },
-    hint: 'Teile a und b mit je einem Teiler 16→4×4. Der 4-Bit-Addierer i bekommt die Teile pi. Sein cout geht in den cin des nächsten. Die Summen fügt ein Bündler 4×4→16 zusammen.',
+    hint: 'Es ist derselbe Aufbau wie beim 4-Bit-Addierer, nur eine Ebene höher: Statt einzelner Bits bekommt jeder Addierer ein 4-Bit-Stück.',
     principle: 'Hierarchie: Ein größerer Baustein besteht aus mehreren kleineren, die selbst schon geprüft sind.',
     solution: buildSolution(
       { inputs: [bus('a', 16), bus('b', 16), ...bits('cin')], outputs: [bus('s', 16), ...bits('cout')] },
@@ -605,13 +694,20 @@ export const LEVELS: Level[] = [
     title: 'Negative Zahlen',
     story: [
       'Wie speichert ein Computer eine negative Zahl, wenn es nur Bits gibt? Mit dem Zweierkomplement: Man kehrt alle Bits um und addiert 1.',
-      'Beispiel mit 4 Bit: Die 3 ist 0011. Umgekehrt ergibt das 1100, plus 1 ist 1101. Das ist −3, denn 3 + (−3) = 0011 + 1101 = 10000, und die oberste 1 fällt weg, weil nur 4 Bit Platz sind.',
-      'So kann derselbe Addierer auch subtrahieren: a − b = a + (−b). Dazu brauchst du keine neue Schaltung, nur einen Umkehrer davor.',
+      'Beispiel mit 4 Bit: Die 3 ist 0011. Umgekehrt ergibt das 1100, plus 1 ist 1101. Das ist −3, denn 0011 + 1101 = 10000, und die oberste 1 fällt weg, weil nur 4 Bit Platz sind.',
+      'Dieselben Bits 1101 können 13 oder −3 bedeuten. Es kommt nur darauf an, wie man sie liest. Mit dem Knopf „± Vorzeichen“ oben wechselst du die Lesart. Mit Vorzeichen reichen 4 Bit von −8 bis 7.',
     ],
-    goal: 'Berechne neg = −a im Zweierkomplement mit 4 Bit (neg = (16 − a) mod 16).',
+    goal: 'Berechne neg = −a im Zweierkomplement mit 4 Bit.',
     inputs: [bus('a', 4)],
     outputs: [bus('neg', 4)],
     spec: { type: 'expr', outputs: { neg: '-a' } },
+    signed: true,
+    prediction: {
+      question: 'Mit 4 Bit und Vorzeichen: Was wird aus −8, wenn du das Vorzeichen umkehrst?',
+      choices: ['8', '−8', '0'],
+      correct: 1,
+      explain: 'Eine +8 gibt es mit 4 Bit nicht. 1000 umgekehrt ist 0111, plus 1 ist wieder 1000, also −8.',
+    },
     palette: ['NOT', 'ADD4', 'SPLIT:4:1', 'MERGE:4:1', 'CONST'],
     produces: {
       id: 'NEG4',
@@ -619,9 +715,9 @@ export const LEVELS: Level[] = [
       symbol: '−a',
       description: 'Bildet das Zweierkomplement einer 4-Bit-Zahl.',
     },
-    hint: 'Teile a in Bits, kehre jedes Bit mit NOT um, bündle sie wieder und führe sie in den 4-Bit-Addierer. Die +1 bekommst du, indem du am Eingang cin eine Konstante 1 anschließt. Der Eingang b bleibt offen (= 0).',
+    hint: 'Umkehren kannst du nur einzelne Bits, also musst du den Bus zerlegen. Und für die +1: Welcher Anschluss des Addierers zählt genau 1 dazu?',
     principle:
-      'Zweierkomplement: −a = (NICHT a) + 1. Rechnet man mit einer festen Bitzahl, ist −a dasselbe wie 2ⁿ − a.',
+      'Zweierkomplement: −a = (NICHT a) + 1. Mit Vorzeichen reichen 4 Bit von −8 bis 7. Eine +8 gibt es nicht, deshalb wird aus −8 beim Vorzeichenwechsel wieder −8. So etwas heißt Überlauf.',
     solution: buildSolution({ inputs: [bus('a', 4)], outputs: [bus('neg', 4)] }, (b) => {
       const sp = b.add('SPLIT:4:1', 130, 130);
       const nots = [0, 1, 2, 3].map((i) => b.add('NOT', 260, 30 + i * 80));
@@ -645,14 +741,19 @@ export const LEVELS: Level[] = [
     chapter: 'alu',
     title: 'Eine Weiche für 4 Bit',
     story: [
-      'Ein Rechenwerk kann viele Dinge: addieren, subtrahieren, vergleichen. Aber nicht alles gleichzeitig. Es braucht eine Möglichkeit, sich für eines zu entscheiden. Dafür dient die Weiche aus dem Rätsel, der Multiplexer.',
-      'Sie schaltet bisher nur ein einzelnes Bit. Zahlen haben aber 4 Bit. Setze für jedes Bit eine eigene Weiche ein, alle mit demselben Steuersignal.',
-      'So entsteht ein Baustein, der sich zwischen zwei ganzen Zahlen entscheidet: Ist sel = 0, kommt a heraus, bei sel = 1 kommt b heraus.',
+      'Ein Rechenwerk kann viele Dinge: addieren, subtrahieren, vergleichen. Am Ende braucht es aber nur ein Ergebnis. Zum Auswählen dient die Weiche aus dem Rätsel, der Multiplexer: Bei sel = 0 kommt a heraus, bei sel = 1 kommt b.',
+      'Bisher schaltet sie nur ein einzelnes Bit. Zahlen haben aber 4 Bit. Wie viele Weichen brauchst du, und was haben sie gemeinsam?',
     ],
     goal: 'out soll a sein, wenn sel = 0, und b, wenn sel = 1.',
     inputs: [...bits('sel'), bus('a', 4), bus('b', 4)],
     outputs: [bus('out', 4)],
     spec: { type: 'expr', outputs: { out: 'sel ? b : a' } },
+    prediction: {
+      question: 'sel = 1. Du änderst nur a. Ändert sich out?',
+      choices: ['ja', 'nein'],
+      correct: 1,
+      explain: 'Bei sel = 1 kommt b durch. a wird zwar weiter angelegt, erreicht den Ausgang aber nicht.',
+    },
     palette: ['MUX', 'SPLIT:4:1', 'MERGE:4:1'],
     produces: {
       id: 'MUX4',
@@ -660,7 +761,7 @@ export const LEVELS: Level[] = [
       symbol: 'MUX4',
       description: 'Wählt zwischen zwei 4-Bit-Zahlen: sel = 0 → a, sel = 1 → b.',
     },
-    hint: 'Teile a und b in je 4 Bits. Jede der vier Weichen bekommt sel an den Steuereingang (a), das Bit von b an Eingang b und das Bit von a an Eingang c. Die vier Ergebnisse bündelst du wieder.',
+    hint: 'Kümmere dich zuerst nur um Bit 0: je ein Bit aus a und b, dazu sel. Die anderen Bits funktionieren genauso.',
     principle:
       'Ein Steuersignal kann ein ganzes Bündel von Leitungen gleichzeitig umschalten. So „wählt“ ein Computer zwischen Rechenwegen.',
     solution: buildSolution({ inputs: [...bits('sel'), bus('a', 4), bus('b', 4)], outputs: [bus('out', 4)] }, (b) => {
@@ -672,8 +773,8 @@ export const LEVELS: Level[] = [
       b.wire('in:b', 0, sb, 0);
       mux.forEach((x, i) => {
         b.wire('in:sel', 0, x, 0);
-        b.wire(sb, i, x, 1);
-        b.wire(sa, i, x, 2);
+        b.wire(sb, i, x, 2);
+        b.wire(sa, i, x, 1);
         b.wire(x, 0, m, i);
       });
       b.wire(m, 0, 'out:out', 0);
@@ -698,7 +799,7 @@ export const LEVELS: Level[] = [
       symbol: '=0',
       description: 'Zeigt 1, wenn alle 4 Bits der Zahl 0 sind.',
     },
-    hint: 'Teile a in Bits. Mit OR findest du heraus, ob mindestens ein Bit 1 ist. Das Gegenteil davon bedeutet: alle sind 0.',
+    hint: 'Mit OR findest du heraus, ob mindestens ein Bit 1 ist. Wie viele OR brauchst du für vier Bits? Und was ist das Gegenteil von „mindestens eins ist 1“?',
     principle: 'Null erkennen heißt: „irgendein Bit ist 1“ (OR über alle Bits) und das Ergebnis umkehren.',
     solution: buildSolution({ inputs: [bus('a', 4)], outputs: bits('z') }, (b) => {
       const sp = b.add('SPLIT:4:1', 150, 200);
@@ -722,17 +823,19 @@ export const LEVELS: Level[] = [
     chapter: 'alu',
     title: 'Subtrahieren',
     story: [
-      'Jetzt zahlt sich das Zweierkomplement aus. a − b ist dasselbe wie a + (−b). Du hast beides schon als fertige Bausteine: den Negierer und den Addierer.',
-      'Dein Computer braucht für das Subtrahieren keine neue Rechenschaltung, nur eine geschickte Verschaltung.',
+      'Jetzt zahlt sich das Zweierkomplement aus: Wer negative Zahlen kennt und addieren kann, kann auch subtrahieren. Eine neue Rechenschaltung brauchst du dafür nicht.',
+      'Achte auf die Grenzen: 7 − (−3) wäre 10, aber mit Vorzeichen endet der Bereich bei 7. Was zeigt deine Schaltung dann?',
     ],
     goal: 'd soll a − b sein (4 Bit, im Zweierkomplement).',
     inputs: [bus('a', 4), bus('b', 4)],
     outputs: [bus('d', 4)],
     spec: { type: 'expr', outputs: { d: 'a - b' } },
+    signed: true,
     palette: ['NEG4', 'ADD4'],
     produces: { id: 'SUB4', name: 'Subtrahierer 4 Bit', symbol: '−4', description: 'Berechnet a − b mit 4 Bit.' },
-    hint: 'Bilde zuerst −b mit dem Negierer. Dann addierst du a und −b mit dem 4-Bit-Addierer. Der Übertragseingang bleibt offen.',
-    principle: 'Subtraktion ist Addition mit der Gegenzahl: a − b = a + (−b).',
+    hint: 'Schreibe a − b als Addition. Welche Zahl musst du dann zu a addieren?',
+    principle:
+      'Subtraktion ist Addition mit der Gegenzahl: a − b = a + (−b). Passt das Ergebnis nicht in −8 bis 7, läuft die Zahl über und kommt am anderen Ende wieder herein: 7 − (−3) ergibt −6 statt 10.',
     solution: buildSolution({ inputs: [bus('a', 4), bus('b', 4)], outputs: [bus('d', 4)] }, (b) => {
       const neg = b.add('NEG4', 250, 300);
       const add = b.add('ADD4', 440, 160);
@@ -748,12 +851,13 @@ export const LEVELS: Level[] = [
     title: 'Addieren oder Subtrahieren',
     story: [
       'Ein Rechenwerk bekommt ein Steuersignal und entscheidet damit, welche Rechnung es ausführt. Das ist der erste Schritt zur ALU („Arithmetic Logic Unit“, Rechenwerk).',
-      'Du hast zwei Rechenwege und eine Weiche. Das Steuersignal sub wählt: 0 bedeutet addieren, 1 bedeutet subtrahieren.',
+      'Das Steuersignal heißt hier sub: 0 bedeutet addieren, 1 bedeutet subtrahieren. Muss die Entscheidung eigentlich vor dem Rechnen fallen?',
     ],
     goal: 'r soll a + b sein, wenn sub = 0, und a − b, wenn sub = 1.',
     inputs: [bus('a', 4), bus('b', 4), ...bits('sub')],
     outputs: [bus('r', 4)],
     spec: { type: 'expr', outputs: { r: 'sub ? a - b : a + b' } },
+    signed: true,
     palette: ['ADD4', 'SUB4', 'MUX4'],
     produces: {
       id: 'ADDSUB4',
@@ -761,7 +865,7 @@ export const LEVELS: Level[] = [
       symbol: '±4',
       description: 'Addiert oder subtrahiert, je nach Steuersignal sub.',
     },
-    hint: 'Rechne beides parallel: a + b im Addierer, a − b im Subtrahierer. Die Weiche (MUX4) wählt mit sub das richtige Ergebnis aus.',
+    hint: 'Ein Rechenwerk darf beide Ergebnisse ausrechnen, auch wenn nur eines gebraucht wird. Welcher Baustein wählt danach aus?',
     principle:
       'Computer rechnen oft alles aus und wählen dann das Ergebnis aus. Das ist einfacher, als die Schaltung umzubauen.',
     solution: buildSolution({ inputs: [bus('a', 4), bus('b', 4), ...bits('sub')], outputs: [bus('r', 4)] }, (b) => {
@@ -776,6 +880,45 @@ export const LEVELS: Level[] = [
       b.wire(add, 0, mux, 1);
       b.wire(sub, 0, mux, 2);
       b.wire(mux, 0, 'out:r', 0);
+    }),
+  },
+  {
+    id: 'addsub4-one',
+    chapter: 'alu',
+    title: 'Ein Addierer für beides',
+    tag: 'Optimieren',
+    optional: true,
+    story: [
+      'Dein letztes Rechenwerk rechnet immer beides aus und wirft ein Ergebnis weg. Das kostet viele Gatter. Es geht mit einem einzigen 4-Bit-Addierer.',
+      'Zur Erinnerung: −b bekommst du, indem du alle Bits von b umkehrst und 1 addierst. Beides soll aber nur passieren, wenn sub = 1 ist.',
+      'Schaffst du es selbst, ersetzt diese Fassung deinen Addierer/Subtrahierer. Das ist eine Zusatzaufgabe, du kannst sie auch überspringen.',
+    ],
+    goal: 'r soll a + b sein, wenn sub = 0, und a − b, wenn sub = 1. Verwende höchstens einen 4-Bit-Addierer.',
+    inputs: [bus('a', 4), bus('b', 4), ...bits('sub')],
+    outputs: [bus('r', 4)],
+    spec: { type: 'expr', outputs: { r: 'sub ? a - b : a + b' } },
+    maxParts: { ADD4: 1 },
+    improves: 'ADDSUB4',
+    signed: true,
+    palette: ['XOR', 'ADD4', 'SPLIT:4:1', 'MERGE:4:1'],
+    hint: 'Was macht XOR mit einem Bit, wenn der andere Eingang 0 ist? Und wenn er 1 ist? Überlege danach, woher die +1 kommt.',
+    principle:
+      'XOR ist ein Umkehrer zum Ein- und Ausschalten: b XOR 0 = b, b XOR 1 = NICHT b. Dasselbe Steuersignal liefert am Übertragseingang gleich die +1. Diesen Trick benutzen auch echte Rechenwerke.',
+    solution: buildSolution({ inputs: [bus('a', 4), bus('b', 4), ...bits('sub')], outputs: [bus('r', 4)] }, (b) => {
+      const sp = b.add('SPLIT:4:1', 150, 200);
+      const xs = [0, 1, 2, 3].map((i) => b.add('XOR', 280, 110 + i * 80));
+      const m = b.add('MERGE:4:1', 410, 210);
+      const add = b.add('ADD4', 520, 90);
+      b.wire('in:b', 0, sp, 0);
+      xs.forEach((x, i) => {
+        b.wire(sp, i, x, 0);
+        b.wire('in:sub', 0, x, 1);
+        b.wire(x, 0, m, i);
+      });
+      b.wire('in:a', 0, add, 0);
+      b.wire(m, 0, add, 1);
+      b.wire('in:sub', 0, add, 2);
+      b.wire(add, 0, 'out:r', 0);
     }),
   },
   {
@@ -798,7 +941,7 @@ export const LEVELS: Level[] = [
       symbol: '&|',
       description: 'Verknüpft zwei 4-Bit-Zahlen bitweise mit UND (sel = 0) oder ODER (sel = 1).',
     },
-    hint: 'Teile a und b in Bits. Vier AND und vier OR verknüpfen jedes Bitpaar. Bündle die Ergebnisse zu zwei Zahlen und lass die Weiche mit sel eine davon wählen.',
+    hint: 'Rechne wieder beides aus und wähle danach. Beginne mit einem einzigen Bitpaar: Welche zwei Gatter braucht es?',
     principle:
       'Bitweise Operationen wirken auf jede Stelle einzeln, ohne Übertrag. Das unterscheidet sie von der Addition.',
     solution: buildSolution({ inputs: [bus('a', 4), bus('b', 4), ...bits('sel')], outputs: [bus('r', 4)] }, (b) => {
@@ -832,7 +975,7 @@ export const LEVELS: Level[] = [
     story: [
       'Jetzt setzt du alles zusammen: die ALU, das Rechenwerk der CPU. Sie bekommt zwei Zahlen x und y und einen Befehlscode op, der bestimmt, was sie tut:',
       '0 = x + y, 1 = x − y, 2 = x UND y, 3 = x ODER y. Zusätzlich meldet sie mit zr, ob das Ergebnis null ist.',
-      'Der Befehlscode ist eine 2-Bit-Zahl. Mit einem Teiler zerlegst du ihn in zwei Steuerbits: Bit 0 wählt innerhalb einer Gruppe (addieren/subtrahieren bzw. UND/ODER), Bit 1 wählt die Gruppe.',
+      'Schreibe die vier Befehle binär auf: 00, 01, 10, 11. Welches Bit unterscheidet + von − und UND von ODER? Welches unterscheidet Rechnen von Logik?',
     ],
     goal: 'out soll das Ergebnis der Operation op sein (0: +, 1: −, 2: UND, 3: ODER), zr = 1, wenn out = 0.',
     inputs: [bus('x', 4), bus('y', 4), bus('op', 2)],
@@ -851,7 +994,7 @@ export const LEVELS: Level[] = [
       symbol: 'ALU',
       description: 'Rechenwerk: op wählt +, −, UND, ODER. zr meldet, ob das Ergebnis null ist.',
     },
-    hint: 'Teile op in op0 und op1. op0 geht als sub an den Addierer/Subtrahierer und als sel an die Bitweise Logik. Die Weiche mit op1 wählt zwischen beiden Ergebnissen. Die Null-Erkennung schaut auf das Ergebnis dieser Weiche.',
+    hint: 'Beide Rechenblöcke haben schon einen Steuereingang, und beide dürfen dasselbe Bit bekommen. Das andere Bit entscheidet, welcher Block zum Ausgang darf.',
     principle:
       'Eine ALU rechnet nicht mit einem Befehl alles, sondern wählt mit Steuerbits aus mehreren fertigen Rechenwegen. Ein Befehlscode ist ein Bündel solcher Steuerbits.',
     solution: buildSolution(

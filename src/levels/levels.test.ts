@@ -157,6 +157,18 @@ describe('Lernpfad', () => {
     expect(countGates('HA', lib)).toBe(6);
   });
 
+  it('die Gatterzahl folgt sofort einem sparsameren eigenen Baustein', () => {
+    const xor = LEVELS.find((l) => l.id === 'xor')!;
+    const ha = defFromLevel(
+      LEVELS.find((l) => l.id === 'halfadder')!,
+      LEVELS.find((l) => l.id === 'halfadder')!.solution,
+    );
+    const before = withLoans({ HA: ha });
+    expect(countGates('HA', before)).toBe(8);
+    const after = withLoans({ HA: ha, XOR: defFromLevel(xor, LEVELS.find((l) => l.id === 'xor4')!.solution) });
+    expect(countGates('HA', after)).toBe(6);
+  });
+
   it('eine falsche Schaltung fällt durch', () => {
     const lib = libraryUpTo('xor');
     const xor = LEVELS.find((l) => l.id === 'xor')!;

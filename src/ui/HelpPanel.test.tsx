@@ -6,7 +6,7 @@ import { runLevel } from '../levels/check';
 import { LEVELS } from '../levels/levels';
 import { HelpPanel } from './HelpPanel';
 
-function renderHelp(levelId: string, attempted: boolean, tier = 1): string {
+function renderHelp(levelId: string, attempted: boolean, tier = 1, completed = false): string {
   const level = LEVELS.find((l) => l.id === levelId)!;
   const circuit: Circuit = { nodes: level.solution.nodes.filter((n) => n.kind !== 'COMP'), wires: [] };
   const report = runLevel(circuit, PRIMITIVE_DEFS, level);
@@ -20,6 +20,8 @@ function renderHelp(levelId: string, attempted: boolean, tier = 1): string {
       lib={PRIMITIVE_DEFS}
       stable
       attempted={attempted}
+      checked={attempted}
+      completed={completed}
       onPickRow={() => {}}
       onLoadSolution={() => {}}
     />,
@@ -37,6 +39,17 @@ describe('HelpPanel', () => {
     const html = renderHelp('mystery', true, 3);
     expect(html).not.toContain('Multiplexer');
     expect(html).toContain('Das Prinzip bleibt im Rätsel verborgen');
+  });
+
+  it('erklärt das Prinzip des Rätsels, sobald es gelöst ist', () => {
+    expect(renderHelp('mystery', true, 3, true)).toContain('Multiplexer');
+  });
+
+  it('nennt vor dem Prüfen keine Sollwerte, aber fehlende Anschlüsse', () => {
+    const html = renderHelp('xor', false);
+    expect(html).not.toContain('sollte');
+    expect(html).not.toContain('zeigt immer');
+    expect(html).toContain('Nicht angeschlossen');
   });
 
   it('nennt bei normalen Aufgaben den erwarteten Wert', () => {
