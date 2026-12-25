@@ -16,11 +16,16 @@ import { truthTable } from '../engine/validate';
 import { inId, startCircuit } from '../levels/builder';
 import { nandCountOf, runLevel, type LevelReport } from '../levels/check';
 import type { Level } from '../levels/levels';
+import { compareRuns, countChanges } from '../levels/debug';
 import { levelTitleFor } from '../levels/loan';
+import { methodById } from '../levels/methods';
 import { isSolutionCircuit } from '../levels/solution';
 import { Canvas, type CanvasHandle, type Sel } from './Canvas';
+import { DebugGuide } from './DebugGuide';
 import { HelpPanel } from './HelpPanel';
 import { PredictionQuestion, PredictionResult } from './Prediction';
+import { MethodCard, Toolbox } from './Toolbox';
+import { TruthGrid } from './TruthGrid';
 import { TruthTable } from './TruthTable';
 
 interface Props {
@@ -70,6 +75,15 @@ export function Workspace(props: Props) {
   const [drill, setDrill] = useState<string[]>([]);
   const [signalView, setSignalView] = useState(false);
   const [signed, setSigned] = useState(level?.signed ?? false);
+  /** Letzte Prüfung samt Schaltung; bleibt beim Umbauen stehen (für die Fehlersuche). */
+  const [lastCheck, setLastCheck] = useState<{
+    report: LevelReport;
+    circuit: Circuit;
+    delta: { fixed: number; broken: number } | null;
+  } | null>(null);
+  const [toolboxOpen, setToolboxOpen] = useState(false);
+  const [causeShown, setCauseShown] = useState(false);
+  const [grid, setGrid] = useState(level?.method === 'compare');
   const [helpTier, setHelpTier] = useState(0);
   const [attempted, setAttempted] = useState(false);
   const [checked, setChecked] = useState<LevelReport | null>(null);
@@ -279,6 +293,7 @@ export function Workspace(props: Props) {
     setDrill([]);
     setInputs({});
     setChecked(null);
+    setLastCheck(null);
     setSuccess(false);
     setAttempted(false);
     setHelpTier(0);
@@ -291,6 +306,8 @@ export function Workspace(props: Props) {
     if (!report) return;
     setAttempted(true);
     setChecked(report);
+    setCauseShown(false);
+    setLastCheck({ report, circuit, delta: lastCheck ? compareRuns(lastCheck.report, report) : null });
     if (report.passed) {
       const solution = level ? isSolutionCircuit(circuit, level.solution) : false;
       props.onSolved(circuit, !solution && !props.solutionLoaded);
@@ -404,6 +421,10 @@ export function Workspace(props: Props) {
   };
   const improved = level?.improves && props.completed && !props.solutionLoaded ? lib[level.improves] : undefined;
 
+  const gridPorts = level ? level.inputs : freeTable ? testCompiled.inputs : [];
+  const outPorts = level ? level.outputs : testCompiled.outputs;
+  const canGrid = gridPorts.length === 2 && [...gridPorts, ...outPorts].every((p) => p.width === 1);
+
   const shown = checked ?? report;
   const tableRows = shown
     ? shown.exhaustive
@@ -448,6 +469,9 @@ export function Workspace(props: Props) {
             Signalansicht
           </button>
         </div>
+        <button className="ghost" onClick={() => setToolboxOpen(true)}>
+          Werkzeuge
+        </button>
         {level && (
           <button className="ghost" onClick={() => setIntroOpen(true)}>
             Aufgabe
@@ -647,12 +671,37 @@ export function Workspace(props: Props) {
             <div className="card">
               <h3>Das Prinzip</h3>
               <p>{level.principle}</p>
+              {level.cause && !success && <p className="muted">Die Ursache: {level.cause}</p>}
             </div>
           )}
 
           <div className={`card table-card ${introOpen ? 'covered' : ''}`}>
             <h3>Wahrheitstabelle</h3>
-            {level && report ? (
+            {canGrid && (
+              <div className="segmented" role="group" aria-label="Darstellung der Tabelle">
+                <button className={!grid ? 'active' : ''} onClick={() => setGrid(false)}>
+                  Liste
+                </button>
+                <button className={grid ? 'active' : ''} onClick={() => setGrid(true)}>
+                  2×2-Tafel
+                </button>
+              </div>
+            )}
+            {canGrid && grid ? (
+              <TruthGrid
+                inputs={level ? level.inputs.map((p) => p.name) : testCompiled.inputs.map((i) => i.label)}
+                outputs={level ? level.outputs.map((p) => p.name) : testCompiled.outputs.map((o) => o.label)}
+                rows={
+                  level
+                    ? tableRows.map((r) => ({ inputs: r.inputs, expected: r.expected, actual: r.actual }))
+                    : freeTable!.map((r) => ({ inputs: r.inputs, actual: r.outputs }))
+                }
+                current={currentRow}
+                onPick={setRow}
+                showActual={level ? !!checked : true}
+                hideExpected={level?.hideExpected}
+              />
+            ) : level && report ? (
               <>
                 <TruthTable
                   inputs={level.inputs.map((p) => p.name)}
@@ -689,6 +738,18 @@ export function Workspace(props: Props) {
             )}
           </div>
 
+          {level && !success && (level.tag === 'Reparatur' || (lastCheck && !lastCheck.report.passed)) && (
+            <DebugGuide
+              level={level}
+              report={lastCheck?.report}
+              delta={lastCheck?.delta}
+              changes={lastCheck ? countChanges(lastCheck.circuit, circuit) : 0}
+              signed={signed}
+              onPickRow={setRow}
+              onShowSignals={() => setSignalView(true)}
+            />
+          )}
+
           {level && (
             <HelpPanel
               level={level}
@@ -710,6 +771,7 @@ export function Workspace(props: Props) {
                 props.onSolutionLoaded?.();
                 setCircuit(cloneCircuit(level.solution), true);
                 setChecked(null);
+                setLastCheck(null);
                 setSuccess(false);
                 setDrill([]);
                 setTimeout(() => canvas.current?.fit(), 0);
@@ -734,6 +796,7 @@ export function Workspace(props: Props) {
             <p className="goal-line">
               <b>Ziel:</b> {level.goal}
             </p>
+            {level.method && methodById(level.method) && <MethodCard method={methodById(level.method)!} />}
             {level.prediction && !props.completed && (
               <PredictionQuestion
                 prediction={level.prediction}
@@ -748,6 +811,8 @@ export function Workspace(props: Props) {
         </div>
       )}
 
+      {toolboxOpen && <Toolbox onClose={() => setToolboxOpen(false)} />}
+
       {success && level && (
         <div className="modal-backdrop">
           <div className="modal success">
@@ -760,6 +825,13 @@ export function Workspace(props: Props) {
               <span className="badge">Das steckt dahinter</span>
               <p>{level.principle}</p>
             </div>
+            {level.tag === 'Reparatur' && level.cause && (
+              <div className="principle">
+                <span className="badge">Erklären</span>
+                <p>Was war die Ursache? Sag es erst selbst in einem Satz.</p>
+                {causeShown ? <p>{level.cause}</p> : <button onClick={() => setCauseShown(true)}>Vergleichen</button>}
+              </div>
+            )}
             {level.prediction && <PredictionResult prediction={level.prediction} choice={props.prediction} />}
             {props.assisted && (
               <p className="muted">

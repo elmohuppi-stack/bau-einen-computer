@@ -46,7 +46,7 @@ Side-by-Side-Weg für Tools, die TS 7 noch nicht unterstützen.
 - **Kein Speicher-/CPU-Modell:** Register/RAM/ROM, CPU, Assembler und Compiler sind noch nicht implementiert; die Kapitel sind als „in Vorbereitung“ markiert.
 - **Main Thread:** Kompilieren, LUT-Aufbau und Prüfen laufen im Browser-Hauptthread; ein Worker ist geplant.
 - **Persistenz:** Save v3 als ein Blob in IndexedDB plus `localStorage`-Notfallkopie; kein Multi-Tab-Konfliktmanagement, kein Cloud-Sync, Import ohne Größenlimit.
-- **Umfang:** 32 Level, 16 produzierte Bausteine, 2 optionale Aufgaben, 5 aktive und 6 geplante Kapitel.
+- **Umfang:** 35 Level, 16 produzierte Bausteine, 2 optionale Aufgaben, 5 aktive und 6 geplante Kapitel.
 - **Browser:** moderne Browser (ES2022, Pointer Events, SVG, IndexedDB, `ResizeObserver`); kein IE/Altbrowser.
 
 Einziger kombinatorischer Grundbaustein ist **NAND**. Jede Aufgabe mit eigenem Baustein (`produces`, z. B. NOT, AND, OR, XOR,
@@ -63,6 +63,7 @@ erweitern stattdessen nur den Fortschritt.
 - **Hilfe:** `levels/diagnose.ts` benennt konstante Ausgänge, ignorierte Eingänge und verwechselte Gatter. Sollwerte nennt die Hilfe erst nach dem Prüfen. Tiefere Hilfestufen werden erst nach einem Prüfversuch freigeschaltet; bei Rätseln bleiben Sollwerte und Prinzip verborgen.
 - **Musterlösung:** Wer sie lädt, markiert die Aufgabe als „mit Lösung“ (`SaveState.assisted`). Die Markierung verschwindet erst, wenn man neu beginnt und die Aufgabe ohne geladene Lösung besteht (`SaveState.solutionLoaded` merkt sich das über das Verlassen der Aufgabe hinweg). Wer schon selbst gelöst hat, behält Status und eigenen Baustein.
 - **Verstehen:** Nach dem Lösen zeigt jede Aufgabe ihr Prinzip (`principle`). Sechs Kernaufgaben stellen vorher eine freiwillige Vorhersagefrage (`prediction`).
+- **Denkwerkzeuge:** Werkzeugkasten mit Methodenkarten (`levels/methods.ts`), geführte Fehlersuche in sieben Schritten nach einem Fehlversuch und in Reparaturaufgaben (`ui/DebugGuide.tsx`), 2×2-Tafel bei zwei Eingängen.
 - **Optimieren zählt:** Eine eigene, sparsamere Lösung ersetzt den Baustein (`improves`).
 - **Vorzeichen:** „± Vorzeichen“ liest Buswerte im Zweierkomplement; die Bits bleiben gleich.
 - **Spielstand-Sicherung:** Einen unlesbaren Spielstand (z. B. von einer neueren Version) sichert die App, bevor sie speichert; er lässt sich in der Übersicht herunterladen.

@@ -6,6 +6,7 @@ import { CHAPTERS, LEVELS, levelById } from './levels/levels';
 import { withLoans } from './levels/loan';
 import { applySolved, defFromCircuit, markRestarted, markSolutionLoaded } from './levels/progress';
 import { emptySave, exportSave, importSave, loadBackup, loadSave, writeSave, type SaveState } from './storage/db';
+import { Toolbox } from './ui/Toolbox';
 import { Workspace } from './ui/Workspace';
 
 type Screen = { kind: 'map' } | { kind: 'level'; id: string } | { kind: 'sandbox' };
@@ -17,6 +18,7 @@ export function App() {
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   /** Unlesbarer Spielstand, der als Datei gerettet werden kann. */
   const [backup, setBackup] = useState<unknown>(undefined);
+  const [toolboxOpen, setToolboxOpen] = useState(false);
   const saveRef = useRef<SaveState | null>(null);
 
   useEffect(() => {
@@ -268,6 +270,14 @@ export function App() {
                 Werkstatt öffnen
               </button>
             </div>
+            <div className="card">
+              <h3>Werkzeugkasten</h3>
+              <p className="muted small">Methoden zum Nachdenken und Fehlersuchen.</p>
+              <button className="wide" onClick={() => setToolboxOpen(true)}>
+                Werkzeugkasten öffnen
+              </button>
+            </div>
+            {toolboxOpen && <Toolbox onClose={() => setToolboxOpen(false)} />}
             <div className="card">
               <h3>Deine Bibliothek</h3>
               <ul className="library">

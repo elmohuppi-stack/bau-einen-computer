@@ -16,6 +16,10 @@ export interface Level {
   title: string;
   /** Kleines Etikett auf der Aufgabenkarte, z. B. "Reparatur". */
   tag?: string;
+  /** Methode aus dem Werkzeugkasten, die hier geübt wird. */
+  method?: string;
+  /** Ursache des Fehlers bei Reparaturaufgaben, zum Vergleichen nach dem Lösen. */
+  cause?: string;
   /** Zusatzaufgabe: nur ein Etikett, denn alle Aufgaben sind jederzeit offen. */
   optional?: boolean;
   /** Einführungstext (Absätze). */
@@ -370,6 +374,8 @@ export const LEVELS: Level[] = [
   },
   {
     id: 'repair-cellar',
+    method: 'debug',
+    cause: 'Die beiden Spulenleitungen waren vertauscht: a steuerte den Öffner und b den Schließer.',
     chapter: 'signals',
     title: 'Das Kellerlicht',
     tag: 'Reparatur',
@@ -390,6 +396,8 @@ export const LEVELS: Level[] = [
   },
   {
     id: 'repair-bell',
+    method: 'debug',
+    cause: 'Dem zweiten Relais fehlte die Leitung von der Spannungsquelle. Sein Eingang war offen und damit immer 0.',
     chapter: 'signals',
     title: 'Die stumme Klingel',
     tag: 'Reparatur',
@@ -459,6 +467,7 @@ export const LEVELS: Level[] = [
   },
   {
     id: 'or',
+    method: 'transform',
     chapter: 'gates',
     title: 'OR – einer reicht',
     story: [
@@ -482,6 +491,40 @@ export const LEVELS: Level[] = [
       b.wire(na, 0, g, 0);
       b.wire(nb, 0, g, 1);
       b.wire(g, 0, 'out:out', 0);
+    }),
+  },
+  {
+    id: 'compare',
+    chapter: 'gates',
+    title: 'Ein Feld daneben',
+    tag: 'Methode',
+    method: 'compare',
+    story: [
+      'Eine Alarmanlage soll nur dann Alarm geben, wenn die Tür offen ist (a = 1) und kein Schlüssel steckt (b = 0). Die Lampe out zeigt „alles in Ordnung“: Sie ist nur beim Alarm aus.',
+      'Jemand hat einfach ein OR eingebaut. Das ist fast richtig. Prüfe es und vergleiche die beiden 2×2-Tafeln Soll und Ist: In welchen Feldern unterscheiden sie sich?',
+    ],
+    goal: 'out soll nur bei a = 1 und b = 0 aus sein, sonst an.',
+    ...io2,
+    spec: { type: 'expr', outputs: { out: '(~a | b) & 1' } },
+    start: brokenCircuit(
+      buildSolution(io2, (b) => {
+        const o = b.add('OR', 400, 240);
+        b.wire('in:a', 0, o, 0);
+        b.wire('in:b', 0, o, 1);
+        b.wire(o, 0, 'out:out', 0);
+      }),
+    ),
+    palette: ['NOT', 'AND', 'OR'],
+    hint: 'Ein OR hat seine einzige 0 bei a = 0 und b = 0. Wo soll die 0 stattdessen stehen? Welcher Eingang muss dafür umgekehrt werden?',
+    principle:
+      'Wer zwei Tafeln Feld für Feld vergleicht, sieht, was fehlt. Ein umgekehrter Eingang spiegelt die Tafel: Aus der 0 oben links wird eine 0 unten links.',
+    solution: buildSolution(io2, (b) => {
+      const n = b.add('NOT', 220, 170);
+      const o = b.add('OR', 400, 240);
+      b.wire('in:a', 0, n, 0);
+      b.wire(n, 0, o, 0);
+      b.wire('in:b', 0, o, 1);
+      b.wire(o, 0, 'out:out', 0);
     }),
   },
   {
@@ -516,6 +559,51 @@ export const LEVELS: Level[] = [
       b.wire(o, 0, g, 0);
       b.wire(n, 0, g, 1);
       b.wire(g, 0, 'out:out', 0);
+    }),
+  },
+  {
+    id: 'rows',
+    chapter: 'gates',
+    title: 'Zeile für Zeile',
+    tag: 'Methode',
+    method: 'rows',
+    story: [
+      'Diese Tabelle gehört zu keinem Gatter, das du kennst. Raten hilft nicht weiter. Es gibt aber ein Verfahren, das immer funktioniert.',
+      'Suche in der Soll-Spalte jede Zeile mit einer 1. Baue für jede einen eigenen Melder, der genau bei dieser Zeile anspricht. Dann verbinde die Melder.',
+    ],
+    goal: 'Baue die Schaltung zur Soll-Spalte der Wahrheitstabelle.',
+    inputs: bits('a', 'b', 'c'),
+    outputs: bits('out'),
+    spec: { type: 'expr', outputs: { out: '(~a & b & ~c | a & ~b & c | a & b & ~c) & 1' } },
+    palette: ['NOT', 'AND', 'OR'],
+    hint: 'Nimm die erste Zeile mit einer 1. Welche Eingänge sind dort 0? Kehre genau diese um und verlange mit AND, dass alle drei Bedingungen zugleich gelten.',
+    principle:
+      'Jede Wahrheitstabelle lässt sich so bauen: ein AND je Zeile mit einer 1, dann alles mit OR verbinden. NOT, AND und OR bestehen aus NAND. Darum reicht NAND für jede Logik. Oft geht es danach noch kleiner.',
+    solution: buildSolution({ inputs: bits('a', 'b', 'c'), outputs: bits('out') }, (b) => {
+      const [na, nb, nc] = [100, 250, 400].map((y) => b.add('NOT', 160, y));
+      const terms = [
+        [na, 'in:b', nc],
+        ['in:a', nb, 'in:c'],
+        ['in:a', 'in:b', nc],
+      ].map(([x, y, z], i) => {
+        const first = b.add('AND', 290, 80 + i * 160);
+        const second = b.add('AND', 420, 100 + i * 160);
+        b.wire(x, 0, first, 0);
+        b.wire(y, 0, first, 1);
+        b.wire(first, 0, second, 0);
+        b.wire(z, 0, second, 1);
+        return second;
+      });
+      b.wire('in:a', 0, na, 0);
+      b.wire('in:b', 0, nb, 0);
+      b.wire('in:c', 0, nc, 0);
+      const o1 = b.add('OR', 550, 150);
+      const o2 = b.add('OR', 550, 330);
+      b.wire(terms[0], 0, o1, 0);
+      b.wire(terms[1], 0, o1, 1);
+      b.wire(o1, 0, o2, 0);
+      b.wire(terms[2], 0, o2, 1);
+      b.wire(o2, 0, 'out:out', 0);
     }),
   },
   {
@@ -556,6 +644,7 @@ export const LEVELS: Level[] = [
   },
   {
     id: 'mystery',
+    method: 'hold',
     chapter: 'gates',
     title: 'Der geheime Baustein',
     tag: 'Rätsel',
@@ -601,7 +690,47 @@ export const LEVELS: Level[] = [
     }),
   },
   {
+    id: 'hold',
+    chapter: 'gates',
+    title: 'Zwei Fälle, zwei Tabellen',
+    tag: 'Methode',
+    method: 'hold',
+    story: [
+      'Drei Eingänge ergeben acht Zeilen. Das wirkt viel. Halte deshalb a fest und lies die Tabelle in zwei Hälften.',
+      'Obere Hälfte (a = 0): Was macht out mit b und c? Untere Hälfte (a = 1): Und jetzt? Baue beide Antworten und lass a entscheiden, welche gilt.',
+    ],
+    goal: 'Baue die Schaltung zur Soll-Spalte der Wahrheitstabelle.',
+    inputs: bits('a', 'b', 'c'),
+    outputs: bits('out'),
+    spec: { type: 'expr', outputs: { out: '(a ? ~c : b & c) & 1' } },
+    palette: ['NOT', 'AND', 'OR'],
+    hint: 'In der einen Hälfte genügt ein AND, in der anderen ein NOT. Wie sorgst du dafür, dass immer nur eine Hälfte zählt?',
+    principle:
+      'Wer einen Eingang festhält, macht aus einer großen Aufgabe zwei kleine. Zusammengesetzt wird mit einer Weiche: (NICHT a UND Fall 0) ODER (a UND Fall 1).',
+    solution: buildSolution({ inputs: bits('a', 'b', 'c'), outputs: bits('out') }, (b) => {
+      const na = b.add('NOT', 170, 90);
+      const bc = b.add('AND', 170, 220);
+      const nc = b.add('NOT', 170, 380);
+      const zero = b.add('AND', 340, 160);
+      const one = b.add('AND', 340, 320);
+      const o = b.add('OR', 510, 240);
+      b.wire('in:a', 0, na, 0);
+      b.wire('in:b', 0, bc, 0);
+      b.wire('in:c', 0, bc, 1);
+      b.wire('in:c', 0, nc, 0);
+      b.wire(na, 0, zero, 0);
+      b.wire(bc, 0, zero, 1);
+      b.wire('in:a', 0, one, 0);
+      b.wire(nc, 0, one, 1);
+      b.wire(zero, 0, o, 0);
+      b.wire(one, 0, o, 1);
+      b.wire(o, 0, 'out:out', 0);
+    }),
+  },
+  {
     id: 'repair-vote',
+    method: 'debug',
+    cause: 'Das Paar a und c wurde mit OR statt mit AND abgefragt. Dadurch reichte eine einzige der beiden Stimmen.',
     chapter: 'gates',
     title: 'Die schiefe Abstimmung',
     tag: 'Reparatur',
@@ -704,6 +833,8 @@ export const LEVELS: Level[] = [
   },
   {
     id: 'repair-lock',
+    method: 'debug',
+    cause: 'Ein NOT hing am Bit mit dem Wert 2 statt am Bit mit dem Wert 1. Deshalb öffnete das Schloss bei 5.',
     chapter: 'binary',
     title: 'Das verstellte Schloss',
     tag: 'Reparatur',
@@ -791,6 +922,7 @@ export const LEVELS: Level[] = [
   },
   {
     id: 'add4',
+    method: 'smallfirst',
     chapter: 'arith',
     title: '4-Bit-Addierer',
     story: [
@@ -821,6 +953,8 @@ export const LEVELS: Level[] = [
   },
   {
     id: 'repair-add4',
+    method: 'debug',
+    cause: 'Der Übertrag in die dritte Stelle fehlte, und am Bündler waren die Summenbits 2 und 3 vertauscht.',
     chapter: 'arith',
     title: 'Der Addierer rechnet falsch',
     tag: 'Reparatur',
@@ -1163,6 +1297,7 @@ export const LEVELS: Level[] = [
   },
   {
     id: 'alu4',
+    method: 'decompose',
     chapter: 'alu',
     title: 'Die ALU',
     story: [
@@ -1187,6 +1322,9 @@ export const LEVELS: Level[] = [
   },
   {
     id: 'repair-alu',
+    method: 'debug',
+    cause:
+      'Die Logik bekam das falsche Steuerbit (op1 statt op0), und die Null-Erkennung las das Rechenergebnis statt das Ergebnis der Weiche.',
     chapter: 'alu',
     title: 'Die ALU spinnt',
     tag: 'Reparatur',
