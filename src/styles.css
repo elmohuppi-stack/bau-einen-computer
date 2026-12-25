@@ -396,6 +396,10 @@ button.wide {
   height: 34px;
   padding: 0;
 }
+.canvas-tools button.delete {
+  width: auto;
+  padding: 0 12px;
+}
 .banner {
   position: absolute;
   top: 12px;
@@ -699,6 +703,8 @@ button.wide {
   padding: 26px 28px;
   max-width: 560px;
   width: calc(100% - 40px);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
 }
 .modal h2 {
@@ -930,4 +936,100 @@ body.placing * {
   font-family: ui-monospace, monospace;
   font-size: 12px;
   white-space: pre-wrap;
+}
+
+/* Verstehen: Prinzip, Vorhersage, geliehene Bausteine */
+.principle,
+.prediction {
+  background: var(--panel-2);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin: 12px 0;
+}
+.principle p,
+.prediction p {
+  margin: 6px 0;
+}
+.prediction button.chosen,
+button.pressed {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.lv-loaned {
+  font-size: 11px;
+  color: var(--muted);
+}
+.sidebar h4 {
+  margin: 12px 0 6px;
+  font-size: 13px;
+}
+/* Die Sollwerte sollen die Vorhersagefrage nicht hinter dem Dialog verraten. */
+.table-card.covered {
+  visibility: hidden;
+}
+
+/* Lange Bausteinnamen umbrechen, statt aus der Leiste zu laufen. */
+.part {
+  flex-wrap: wrap;
+}
+.part-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Werkzeuge zum Denken: Methodenkarten, Fehlersuche, 2×2-Tafel */
+.method {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin: 8px 0;
+}
+.method summary,
+.debug summary {
+  cursor: pointer;
+}
+.debug summary {
+  font-weight: 600;
+}
+.debug ol {
+  padding-left: 20px;
+  margin: 10px 0 0;
+}
+.debug li {
+  margin-bottom: 8px;
+}
+.debug-live {
+  margin-top: 2px;
+}
+.truth-pair {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.truth.grid {
+  width: auto;
+}
+.truth.grid caption {
+  font-size: 12px;
+  color: var(--muted);
+}
+.truth.grid td {
+  width: 42px;
+  height: 34px;
+  border: 1px solid var(--border);
+  text-align: center;
+  cursor: pointer;
+}
+.truth.grid td.here {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.truth.grid td.wrong {
+  background: color-mix(in srgb, var(--bad) 30%, transparent);
+}
+/* Die Seitenleiste scrollt als Ganzes; keine Karte darf zusammengedrückt werden. */
+.workspace aside > .card {
+  flex-shrink: 0;
 }

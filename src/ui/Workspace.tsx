@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { compile, countGates, failedCompiled } from '../engine/compile';
+import { formatValue } from '../engine/format';
 import { Simulation } from '../engine/simulate';
 import {
   cloneCircuit,
@@ -13,12 +14,18 @@ import {
 } from '../engine/types';
 import { truthTable } from '../engine/validate';
 import { inId, startCircuit } from '../levels/builder';
-import { nandCountOf, runLevel, type LevelReport } from '../levels/check';
+import { nandCountOf, nandDepthOf, runLevel, type LevelReport } from '../levels/check';
 import type { Level } from '../levels/levels';
+import { compareRuns, countChanges } from '../levels/debug';
 import { levelTitleFor } from '../levels/loan';
+import { methodById } from '../levels/methods';
 import { isSolutionCircuit } from '../levels/solution';
 import { Canvas, type CanvasHandle, type Sel } from './Canvas';
+import { DebugGuide } from './DebugGuide';
 import { HelpPanel } from './HelpPanel';
+import { PredictionQuestion, PredictionResult } from './Prediction';
+import { MethodCard, Toolbox } from './Toolbox';
+import { TruthGrid } from './TruthGrid';
 import { TruthTable } from './TruthTable';
 
 interface Props {
@@ -28,8 +35,13 @@ interface Props {
   completed: boolean;
   /** Die Aufgabe wurde mit geladener Musterlösung gelöst bzw. die Lösung ist geladen. */
   assisted?: boolean;
-  /** `force` überschreibt die Regel „nachträglich nicht mehr markieren“, wenn die Schaltung exakt die Lösung ist. */
-  onAssist?: (on: boolean, force?: boolean) => void;
+  /** Die aktuelle Schaltung beruht auf der geladenen Musterlösung (bleibt auch nach Verlassen der Aufgabe wahr). */
+  solutionLoaded?: boolean;
+  onSolutionLoaded?: () => void;
+  onRestart?: () => void;
+  /** Gewählte Antwort auf die Vorhersagefrage. */
+  prediction?: number;
+  onPredict?: (choice: number) => void;
   nextLevel?: Level;
   onPersist: (c: Circuit) => void;
   /** `independent` ist true, wenn die Lösung ohne geladene Musterlösung bestanden wurde. */
@@ -59,11 +71,19 @@ export function Workspace(props: Props) {
   const undo = useRef<Circuit[]>([]);
   const redo = useRef<Circuit[]>([]);
   const circuitRef = useRef(circuit);
-  /** Wurde in diesem Versuch die Musterlösung geladen? Dann zählt ein Erfolg nicht als eigenständig. */
-  const loadedSolution = useRef(false);
   const [inputs, setInputs] = useState<Record<string, number>>({});
   const [drill, setDrill] = useState<string[]>([]);
   const [signalView, setSignalView] = useState(false);
+  const [signed, setSigned] = useState(level?.signed ?? false);
+  /** Letzte Prüfung samt Schaltung; bleibt beim Umbauen stehen (für die Fehlersuche). */
+  const [lastCheck, setLastCheck] = useState<{
+    report: LevelReport;
+    circuit: Circuit;
+    delta: { fixed: number; broken: number } | null;
+  } | null>(null);
+  const [toolboxOpen, setToolboxOpen] = useState(false);
+  const [causeShown, setCauseShown] = useState(false);
+  const [grid, setGrid] = useState(level?.method === 'compare');
   const [helpTier, setHelpTier] = useState(0);
   const [attempted, setAttempted] = useState(false);
   const [checked, setChecked] = useState<LevelReport | null>(null);
@@ -232,9 +252,12 @@ export function Workspace(props: Props) {
   const promptInput = (nodeId: string) => {
     const n = inputNode(nodeId);
     const w = n?.width ?? 1;
-    const answer = window.prompt(`Wert für ${n?.label ?? ''} (0 bis ${maskOf(w)})`, String(inputs[nodeId] ?? 0));
+    const answer = window.prompt(
+      `Wert für ${n?.label ?? ''} (${signed ? `−${2 ** (w - 1)} bis ${2 ** (w - 1) - 1}` : `0 bis ${maskOf(w)}`})`,
+      formatValue(inputs[nodeId] ?? 0, w, signed),
+    );
     if (answer === null) return;
-    const v = Number.parseInt(answer, 10);
+    const v = Number.parseInt(answer.replace('−', '-'), 10);
     if (Number.isFinite(v)) setInputs((s) => ({ ...s, [nodeId]: v & maskOf(w) }));
   };
 
@@ -258,16 +281,29 @@ export function Workspace(props: Props) {
     }
   }, [structure, lib, level]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** Tiefe in NAND-Stufen, nur wenn die Aufgabe sie zeigt. */
+  const depthNow = useMemo(() => {
+    if (level?.maxDepth === undefined && !level?.showDepth) return 0;
+    try {
+      return nandDepthOf(circuit, lib);
+    } catch {
+      return 0;
+    }
+  }, [structure, lib, level]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const restart = () => {
     if (!level) return;
     setCircuit(cloneCircuit(level.start ?? startCircuit(level)), true);
-    // Ein Neustart ist ein echter Neuanfang: Die alte Schaltung (z. B. Musterlösung) darf nicht per Undo zurückkommen.
-    undo.current = [];
-    redo.current = [];
-    loadedSolution.current = false;
+    if (props.solutionLoaded) {
+      // Die Musterlösung darf nach dem Neuanfang nicht per Undo zurückkommen. Eigene Schaltungen schon.
+      undo.current = [];
+      redo.current = [];
+    }
+    props.onRestart?.();
     setDrill([]);
     setInputs({});
     setChecked(null);
+    setLastCheck(null);
     setSuccess(false);
     setAttempted(false);
     setHelpTier(0);
@@ -280,11 +316,11 @@ export function Workspace(props: Props) {
     if (!report) return;
     setAttempted(true);
     setChecked(report);
+    setCauseShown(false);
+    setLastCheck({ report, circuit, delta: lastCheck ? compareRuns(lastCheck.report, report) : null });
     if (report.passed) {
       const solution = level ? isSolutionCircuit(circuit, level.solution) : false;
-      // Wer die Musterlösung geladen hat, soll nicht als „ohne Lösung“ gelten – auch nach Neustart/Undo/Import.
-      if (solution) props.onAssist?.(true, true);
-      props.onSolved(circuit, !solution && !loadedSolution.current);
+      props.onSolved(circuit, !solution && !props.solutionLoaded);
       setSuccess(true);
       setHelpTier(0);
     } else if (helpTier === 0) {
@@ -335,7 +371,8 @@ export function Workspace(props: Props) {
         });
       }
     }
-    const fail = r.rows.find((row) => !row.ok);
+    // Welcher Ausgang falsch ist, verrät erst das Prüfen.
+    const fail = checked?.rows.find((row) => !row.ok);
     if (fail && level) {
       level.outputs.forEach((p, i) => {
         if (fail.expected[i] !== null && fail.expected[i] !== fail.actual[i]) set.add(`out_${p.name}`);
@@ -381,6 +418,23 @@ export function Workspace(props: Props) {
     setToast(err ?? `„${name.trim()}“ ist jetzt in deiner Bibliothek.`);
   };
 
+  const hasBus = testCompiled.inputs.some((p) => p.width > 1) || testCompiled.outputs.some((p) => p.width > 1);
+  const formatCell = (v: number, dir: 'i' | 'o', i: number) => {
+    const ports = level
+      ? dir === 'i'
+        ? level.inputs
+        : level.outputs
+      : dir === 'i'
+        ? testCompiled.inputs
+        : testCompiled.outputs;
+    return formatValue(v, ports[i]?.width ?? 1, signed);
+  };
+  const improved = level?.improves && props.completed && !props.solutionLoaded ? lib[level.improves] : undefined;
+
+  const gridPorts = level ? level.inputs : freeTable ? testCompiled.inputs : [];
+  const outPorts = level ? level.outputs : testCompiled.outputs;
+  const canGrid = gridPorts.length === 2 && [...gridPorts, ...outPorts].every((p) => p.width === 1);
+
   const shown = checked ?? report;
   const tableRows = shown
     ? shown.exhaustive
@@ -407,6 +461,16 @@ export function Workspace(props: Props) {
         <button className="ghost" onClick={doRedo} title="Wiederholen (⇧⌘Z)">
           ↷
         </button>
+        {hasBus && (
+          <button
+            className={`ghost ${signed ? 'pressed' : ''}`}
+            aria-pressed={signed}
+            onClick={() => setSigned(!signed)}
+            title="Buswerte mit Vorzeichen lesen (Zweierkomplement). Die Bits bleiben gleich."
+          >
+            ± Vorzeichen
+          </button>
+        )}
         <div className="segmented" role="group" aria-label="Ansicht">
           <button className={!signalView ? 'active' : ''} onClick={() => setSignalView(false)}>
             Bausteinansicht
@@ -415,6 +479,9 @@ export function Workspace(props: Props) {
             Signalansicht
           </button>
         </div>
+        <button className="ghost" onClick={() => setToolboxOpen(true)}>
+          Werkzeuge
+        </button>
         {level && (
           <button className="ghost" onClick={() => setIntroOpen(true)}>
             Aufgabe
@@ -513,7 +580,7 @@ export function Workspace(props: Props) {
               Leitung: vom Ausgang (rechts) zum Eingang (links) ziehen. Dicke Leitungen sind Busse mit mehreren Bit.
             </p>
             <p>
-              <b>Entf</b> löscht die Auswahl.
+              <b>Entf</b> oder der Knopf <b>Löschen</b> entfernt die Auswahl.
             </p>
             <p>
               <b>Doppelklick</b> auf einen Baustein öffnet die Schaltungsansicht.
@@ -560,6 +627,7 @@ export function Workspace(props: Props) {
             readonly={readonly}
             valueOf={valueOf}
             signalView={signalView}
+            signed={signed}
             highlight={highlight}
             badWires={compiled.badWires}
             onChange={setCircuit}
@@ -587,21 +655,22 @@ export function Workspace(props: Props) {
                   NAND-Gatter: {nandNow} von höchstens {level.maxNand}
                 </p>
               )}
+              {level.maxDepth !== undefined && (
+                <p className={`small ${depthNow > level.maxDepth ? 'fail' : 'muted'}`}>
+                  NAND-Stufen bis zum Ausgang: {depthNow} von höchstens {level.maxDepth}
+                </p>
+              )}
               <button className="primary wide" onClick={check}>
                 Schaltung prüfen
               </button>
-              {props.assisted && (
-                <button
-                  className="ghost wide"
-                  onClick={restart}
-                  title="Beginne die Aufgabe noch einmal von vorn, diesmal ohne die Musterlösung"
-                >
-                  Neu beginnen (ohne Lösung)
-                </button>
-              )}
+              <button className="ghost wide" onClick={restart} title="Beginne die Aufgabe noch einmal von vorn">
+                {props.solutionLoaded ? 'Neu beginnen (ohne Lösung)' : 'Neu beginnen'}
+              </button>
               {checked && !checked.passed && (
                 <p className="fail">
-                  {checked.rows.filter((r) => !r.ok).length} von {checked.rows.length} Tests fehlgeschlagen.
+                  {level.hideExpected
+                    ? 'Deine Schaltung verhält sich noch nicht wie der geheime Baustein.'
+                    : `${checked.rows.filter((r) => !r.ok).length} von ${checked.rows.length} Tests fehlgeschlagen.`}
                 </p>
               )}
               {checked && !checked.passed && checked.problems.length > 0 && (
@@ -613,9 +682,41 @@ export function Workspace(props: Props) {
             </div>
           )}
 
-          <div className="card table-card">
+          {level && props.completed && (
+            <div className="card">
+              <h3>Das Prinzip</h3>
+              <p>{level.principle}</p>
+              {level.cause && !success && <p className="muted">Die Ursache: {level.cause}</p>}
+            </div>
+          )}
+
+          <div className={`card table-card ${introOpen ? 'covered' : ''}`}>
             <h3>Wahrheitstabelle</h3>
-            {level && report ? (
+            {canGrid && (
+              <div className="segmented" role="group" aria-label="Darstellung der Tabelle">
+                <button className={!grid ? 'active' : ''} onClick={() => setGrid(false)}>
+                  Liste
+                </button>
+                <button className={grid ? 'active' : ''} onClick={() => setGrid(true)}>
+                  2×2-Tafel
+                </button>
+              </div>
+            )}
+            {canGrid && grid ? (
+              <TruthGrid
+                inputs={level ? level.inputs.map((p) => p.name) : testCompiled.inputs.map((i) => i.label)}
+                outputs={level ? level.outputs.map((p) => p.name) : testCompiled.outputs.map((o) => o.label)}
+                rows={
+                  level
+                    ? tableRows.map((r) => ({ inputs: r.inputs, expected: r.expected, actual: r.actual }))
+                    : freeTable!.map((r) => ({ inputs: r.inputs, actual: r.outputs }))
+                }
+                current={currentRow}
+                onPick={setRow}
+                showActual={level ? !!checked : true}
+                hideExpected={level?.hideExpected}
+              />
+            ) : level && report ? (
               <>
                 <TruthTable
                   inputs={level.inputs.map((p) => p.name)}
@@ -625,6 +726,7 @@ export function Workspace(props: Props) {
                   onPick={setRow}
                   showActual={!!checked}
                   hideExpected={level.hideExpected}
+                  format={formatCell}
                 />
                 {!report.exhaustive && (
                   <p className="muted small">
@@ -641,6 +743,7 @@ export function Workspace(props: Props) {
                 current={currentRow}
                 onPick={setRow}
                 showActual
+                format={formatCell}
               />
             ) : (
               <p className="muted small">
@@ -649,6 +752,18 @@ export function Workspace(props: Props) {
               </p>
             )}
           </div>
+
+          {level && !success && (level.tag === 'Reparatur' || (lastCheck && !lastCheck.report.passed)) && (
+            <DebugGuide
+              level={level}
+              report={lastCheck?.report}
+              delta={lastCheck?.delta}
+              changes={lastCheck ? countChanges(lastCheck.circuit, circuit) : 0}
+              signed={signed}
+              onPickRow={setRow}
+              onShowSignals={() => setSignalView(true)}
+            />
+          )}
 
           {level && (
             <HelpPanel
@@ -660,14 +775,18 @@ export function Workspace(props: Props) {
               lib={lib}
               stable={sim.stable}
               attempted={attempted}
+              checked={!!checked}
+              completed={props.completed}
+              signed={signed}
+              solvedAlone={props.completed && !props.assisted}
               onPickRow={setRow}
               onLoadSolution={() => {
                 // Die Hilfestufe 4 ist nur nach einem Versuch erreichbar; die Markierung bleibt trotzdem ehrlich.
                 setAttempted(true);
-                loadedSolution.current = true;
-                props.onAssist?.(true);
+                props.onSolutionLoaded?.();
                 setCircuit(cloneCircuit(level.solution), true);
                 setChecked(null);
+                setLastCheck(null);
                 setSuccess(false);
                 setDrill([]);
                 setTimeout(() => canvas.current?.fit(), 0);
@@ -692,12 +811,22 @@ export function Workspace(props: Props) {
             <p className="goal-line">
               <b>Ziel:</b> {level.goal}
             </p>
+            {level.method && methodById(level.method) && <MethodCard method={methodById(level.method)!} />}
+            {level.prediction && !props.completed && (
+              <PredictionQuestion
+                prediction={level.prediction}
+                choice={props.prediction}
+                onChoose={(c) => props.onPredict?.(c)}
+              />
+            )}
             <button className="primary" onClick={() => setIntroOpen(false)}>
               Los geht's
             </button>
           </div>
         </div>
       )}
+
+      {toolboxOpen && <Toolbox onClose={() => setToolboxOpen(false)} />}
 
       {success && level && (
         <div className="modal-backdrop">
@@ -707,10 +836,32 @@ export function Workspace(props: Props) {
               Deine Schaltung besteht alle {checked?.rows.length} Tests
               {checked && !checked.exhaustive ? ' (Randfälle und Stichproben)' : ''}.
             </p>
+            {checked?.depth !== undefined && (
+              <p className="muted">
+                Die längste Kette hat {checked.depth} NAND-Stufen, bis das Ergebnis am Ausgang steht.
+              </p>
+            )}
+            <div className="principle">
+              <span className="badge">Das steckt dahinter</span>
+              <p>{level.principle}</p>
+            </div>
+            {level.tag === 'Reparatur' && level.cause && (
+              <div className="principle">
+                <span className="badge">Erklären</span>
+                <p>Was war die Ursache? Sag es erst selbst in einem Satz.</p>
+                {causeShown ? <p>{level.cause}</p> : <button onClick={() => setCauseShown(true)}>Vergleichen</button>}
+              </div>
+            )}
+            {level.prediction && <PredictionResult prediction={level.prediction} choice={props.prediction} />}
             {props.assisted && (
               <p className="muted">
                 Diese Aufgabe zählt als gelöst, aber du hast die Musterlösung benutzt. Versuche es später noch einmal
                 allein: Mit „Neu beginnen“ startest du von vorn.
+              </p>
+            )}
+            {props.solutionLoaded && !props.assisted && (
+              <p className="muted">
+                Das war die Musterlösung. Du hattest die Aufgabe schon selbst gelöst, dabei bleibt es.
               </p>
             )}
             {level.unlocks && (
@@ -720,7 +871,17 @@ export function Workspace(props: Props) {
                 <span className="muted">{level.unlocks.text}</span>
               </div>
             )}
-            {level.produces && (
+            {improved && (
+              <div className="new-part">
+                <span className="badge">Sparsamer</span>
+                <b>{improved.name}</b>
+                <span className="muted">
+                  besteht jetzt aus {countGates(improved.id, lib)} NAND-Gattern. Deine Bausteine, in denen er steckt,
+                  werden mit kleiner.
+                </span>
+              </div>
+            )}
+            {level.produces && !(props.solutionLoaded && !props.assisted) && (
               <div className="new-part">
                 <span className="badge">Neuer Baustein</span>
                 <b>{level.produces.name}</b>

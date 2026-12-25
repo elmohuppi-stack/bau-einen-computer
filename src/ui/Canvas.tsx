@@ -1,5 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { pinKey } from '../engine/compile';
+import { formatValue } from '../engine/format';
 import { nodeSize, pinPos, pinWidth } from '../engine/layout';
 import { NodeView } from './NodeView';
 import { newId, type Circuit, type CNode, type Library, type NodeKind, type Wire } from '../engine/types';
@@ -46,6 +47,8 @@ interface Props {
   valueOf: (key: string) => number | undefined;
   /** Signalansicht: Werte an allen Pins und animierter Signalfluss. */
   signalView: boolean;
+  /** Buswerte mit Vorzeichen anzeigen. */
+  signed: boolean;
   highlight: Set<string>;
   /** Leitungen mit falscher Breite (rot). */
   badWires: Set<string>;
@@ -74,7 +77,7 @@ function wirePath(x1: number, y1: number, x2: number, y2: number): string {
 }
 
 export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref) {
-  const { circuit, lib, path, readonly, valueOf, signalView, highlight, badWires } = props;
+  const { circuit, lib, path, readonly, valueOf, signalView, signed, highlight, badWires } = props;
   const svgRef = useRef<SVGSVGElement>(null);
   const [view, setView] = useState({ x: 0, y: 0, k: 1 });
   const [sel, setSelState] = useState<Sel>(null);
@@ -177,34 +180,44 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     [toWorld, setSel],
   );
 
+  const deletable =
+    !readonly &&
+    !!sel &&
+    (sel.type === 'wire'
+      ? circuit.wires.some((w) => w.id === sel.id)
+      : circuit.nodes.some((n) => n.id === sel.id && !n.fixed));
+
+  const deleteSelection = useCallback(() => {
+    if (!sel || !deletable) return;
+    const { circuit: c, onChange } = latestRef.current;
+    if (sel.type === 'wire') {
+      onChange({ ...c, wires: c.wires.filter((w) => w.id !== sel.id) }, true);
+    } else {
+      onChange(
+        {
+          nodes: c.nodes.filter((n) => n.id !== sel.id),
+          wires: c.wires.filter((w) => w.from.node !== sel.id && w.to.node !== sel.id),
+        },
+        true,
+      );
+    }
+    setSel(null);
+  }, [sel, deletable, setSel]);
+
   // Löschen per Tastatur
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (readonly || !sel) return;
+      if (!deletable) return;
       const t = e.target as HTMLElement | null;
       if (!t || typeof t.closest !== 'function') return;
       if (t.closest('input, textarea, select, button, [contenteditable="true"]')) return;
       if (e.key !== 'Delete' && e.key !== 'Backspace') return;
-      const { circuit: c, onChange } = latestRef.current;
-      if (sel.type === 'wire') {
-        onChange({ ...c, wires: c.wires.filter((w) => w.id !== sel.id) }, true);
-      } else {
-        const node = c.nodes.find((n) => n.id === sel.id);
-        if (!node || node.fixed) return;
-        onChange(
-          {
-            nodes: c.nodes.filter((n) => n.id !== sel.id),
-            wires: c.wires.filter((w) => w.from.node !== sel.id && w.to.node !== sel.id),
-          },
-          true,
-        );
-      }
-      setSel(null);
+      deleteSelection();
       e.preventDefault();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [sel, readonly, setSel]);
+  }, [deletable, deleteSelection]);
 
   // Zoomen mit dem Mausrad (nicht-passiver Listener, damit die Seite nicht scrollt)
   useEffect(() => {
@@ -422,7 +435,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
                   <g className="bus-badge" pointerEvents="none">
                     <rect x={(p1.x + p2.x) / 2 - 18} y={(p1.y + p2.y) / 2 - 9} width={36} height={18} rx={9} />
                     <text x={(p1.x + p2.x) / 2} y={(p1.y + p2.y) / 2 + 4} textAnchor="middle">
-                      {v}
+                      {formatValue(v, width, signed)}
                     </text>
                   </g>
                 )}
@@ -449,6 +462,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
               lib={lib}
               val={(dir, pin) => val(n.id, dir, pin)}
               signalView={signalView}
+              signed={signed}
               selected={sel?.type === 'node' && sel.id === n.id}
               highlight={highlight.has(n.id)}
               readonly={readonly}
@@ -461,6 +475,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       </svg>
       {place?.moved && <PlaceGhost place={place} lib={lib} k={view.k} />}
       <div className="canvas-tools">
+        {!readonly && (
+          <button className="delete" onClick={deleteSelection} disabled={!deletable} title="Auswahl löschen (Entf)">
+            Löschen
+          </button>
+        )}
         <button onClick={() => setView((v) => ({ ...v, k: Math.min(3, v.k * 1.2) }))} title="Vergrößern">
           +
         </button>

@@ -11,32 +11,40 @@ import {
 
 /** Spielstand – wird lokal in IndexedDB gespeichert. */
 export interface SaveState {
-  version: 2;
+  version: 3;
   completed: string[];
   /** Aufgaben, die nur mit geladener Musterlösung bestanden wurden. */
   assisted: string[];
+  /** Aufgaben, deren Zwischenstand auf der geladenen Musterlösung beruht (bis „Neu beginnen“). */
+  solutionLoaded: string[];
   /** Selbst gebaute Bausteine (aus Aufgaben und der Freien Werkstatt). Jeder Baustein ist eine unveränderliche Kopie. */
   library: Library;
   /** Zwischenstände je Aufgabe. */
   drafts: Record<string, Circuit>;
   sandbox: Circuit | null;
+  /** Gewählte Antwort je Vorhersagefrage. */
+  predictions: Record<string, number>;
   /** Zeitpunkt der letzten Speicherung (ms), für die Auswahl zwischen IndexedDB und Notfallkopie. */
   savedAt?: number;
 }
 
 export const emptySave = (): SaveState => ({
-  version: 2,
+  version: 3,
   completed: [],
   assisted: [],
+  solutionLoaded: [],
   library: {},
   drafts: {},
   sandbox: null,
+  predictions: {},
 });
 
 /** Ergebnis eines Ladevorgangs inklusive Hinweisen auf reparierte/verworfene Daten. */
 export interface SaveLoadResult {
   state: SaveState;
   warnings: string[];
+  /** Gespeicherte Daten, die diese Version nicht lesen kann (z. B. von einer neueren Version). */
+  unreadable?: unknown;
 }
 
 const NODE_KINDS: CNode['kind'][] = ['INPUT', 'OUTPUT', 'COMP', 'CONST'];
@@ -54,6 +62,7 @@ const clampWidth = (v: unknown): number => {
 const DB = 'logic-factory';
 const STORE = 'kv';
 const KEY = 'save';
+const BACKUP_KEY = 'save-backup';
 
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -67,6 +76,10 @@ function open(): Promise<IDBDatabase> {
     req.onblocked = () => reject(new Error('Die Datenbank ist blockiert.'));
   });
 }
+
+/** Kann diese Version den Spielstand grundsätzlich lesen? */
+const isReadable = (raw: unknown): boolean =>
+  isRecord(raw) && (raw.version === 1 || raw.version === 2 || raw.version === 3);
 
 /** Grobe Formprüfung, ohne die Inhalte zu reparieren. */
 export function isCircuit(value: unknown): value is Circuit {
@@ -210,12 +223,35 @@ function normalizeDef(id: string, raw: unknown, warnings: string[]): ComponentDe
 }
 
 /**
+ * Bis Version 2 hatte der Multiplexer die Anschlüsse a (Steuerung), b (bei 1), c (bei 0). Seit Version 3 heißen sie
+ * wie beim 4-Bit-Multiplexer sel, a (bei 0), b (bei 1). Vertauscht deshalb die Leitungen an den Anschlüssen 1 und 2.
+ */
+function swapMuxWires(circuit: Circuit): void {
+  const mux = new Set(circuit.nodes.filter((n) => n.kind === 'COMP' && n.type === 'MUX').map((n) => n.id));
+  for (const w of circuit.wires) {
+    if (mux.has(w.to.node) && (w.to.pin === 1 || w.to.pin === 2)) w.to.pin = 3 - w.to.pin;
+  }
+}
+
+function renameMuxPins(def: ComponentDef): void {
+  if (def.inputs.length !== 3 || def.inputNodes?.length !== 3) return;
+  const [control, whenOne, whenZero] = def.inputNodes;
+  def.inputNodes = [control, whenZero, whenOne];
+  def.inputs = ['sel', 'a', 'b'].map((name) => ({ name, width: 1 }));
+  def.description = 'Wählt aus: sel = 0 → a, sel = 1 → b.';
+  def.inputNodes.forEach((id, i) => {
+    const node = def.circuit?.nodes.find((n) => n.id === id);
+    if (node) node.label = def.inputs[i].name;
+  });
+}
+
+/**
  * Bringt einen gespeicherten oder importierten Spielstand auf das aktuelle Format und
  * repariert/verwirft beschädigte Teile mit einer verständlichen Warnung.
  * Version 1 kannte nur Einzelbit-Anschlüsse (Strings) und einen 4-Bit-Addierer aus Einzelleitungen.
  */
 export function migrateWithWarnings(raw: unknown): SaveLoadResult | null {
-  if (!isRecord(raw) || (raw.version !== 1 && raw.version !== 2)) return null;
+  if (!isRecord(raw) || !isReadable(raw)) return null;
   const warnings: string[] = [];
   const completed = Array.isArray(raw.completed)
     ? raw.completed.filter((x): x is string => typeof x === 'string' && x.length > 0)
@@ -256,6 +292,11 @@ export function migrateWithWarnings(raw: unknown): SaveLoadResult | null {
 
   const sandbox = raw.sandbox == null ? null : normalizeCircuit(raw.sandbox, 'Die Freie Werkstatt', warnings);
 
+  // Ältere Spielstände kennen das Feld nicht: Dort gilt der Zwischenstand einer „mit Lösung“ markierten Aufgabe als geladen.
+  const solutionLoaded = Array.isArray(raw.solutionLoaded)
+    ? raw.solutionLoaded.filter((x): x is string => typeof x === 'string' && x.length > 0)
+    : assisted.filter((id) => drafts[id]);
+
   let done = completed;
   if (raw.version === 1) {
     // Der alte 4-Bit-Addierer hatte einzelne Leitungen und keinen Übertrag-Eingang: neu bauen lassen.
@@ -264,7 +305,30 @@ export function migrateWithWarnings(raw: unknown): SaveLoadResult | null {
     done = completed.filter((id) => id !== 'add4');
   }
 
-  const state: SaveState = { ...emptySave(), completed: done, assisted, library, drafts, sandbox };
+  if (raw.version !== 3) {
+    for (const def of Object.values(library)) if (def.circuit) swapMuxWires(def.circuit);
+    for (const draft of Object.values(drafts)) swapMuxWires(draft);
+    if (sandbox) swapMuxWires(sandbox);
+    if (library.MUX) renameMuxPins(library.MUX);
+  }
+
+  const predictions: Record<string, number> = {};
+  if (isRecord(raw.predictions)) {
+    for (const [id, choice] of Object.entries(raw.predictions)) {
+      if (!RESERVED_KEYS.has(id) && isNumber(choice)) predictions[id] = Math.trunc(choice);
+    }
+  }
+
+  const state: SaveState = {
+    ...emptySave(),
+    completed: done,
+    assisted,
+    solutionLoaded,
+    library,
+    drafts,
+    sandbox,
+    predictions,
+  };
   if (isNumber(raw.savedAt)) state.savedAt = raw.savedAt;
   return { state, warnings };
 }
@@ -275,10 +339,17 @@ export function migrate(raw: unknown): SaveState | null {
 }
 
 const MIRROR = 'logic-factory-save-mirror';
+const MIRROR_BACKUP = 'logic-factory-save-mirror-backup';
+
+/** Nach einem Lesefehler ist unklar, was in IndexedDB liegt: Vor dem nächsten Schreiben wird es gesichert. */
+let idbReadFailed = false;
 
 /** Synchron geschriebene Notfallkopie; rettet die letzten Änderungen auch bei pagehide. */
 function writeMirror(state: SaveState): boolean {
   try {
+    // Unlesbares nie überschreiben, ohne es vorher zu sichern. Scheitert die Sicherung, bleibt das Original stehen.
+    const previous = localStorage.getItem(MIRROR);
+    if (previous && !isReadable(readMirror())) localStorage.setItem(MIRROR_BACKUP, previous);
     localStorage.setItem(MIRROR, JSON.stringify(state));
     return true;
   } catch {
@@ -288,20 +359,29 @@ function writeMirror(state: SaveState): boolean {
 
 function readMirror(): unknown {
   try {
-    const raw = localStorage.getItem(MIRROR);
-    return raw ? JSON.parse(raw) : undefined;
+    return parseStored(localStorage.getItem(MIRROR));
   } catch {
     return undefined;
   }
 }
 
-async function readIndexedDb(): Promise<unknown> {
+/** Liefert bei kaputtem JSON den Rohtext, damit er gesichert werden kann. */
+function parseStored(raw: string | null): unknown {
+  if (!raw) return undefined;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return raw;
+  }
+}
+
+async function readIndexedDb(key: string): Promise<unknown> {
   let db: IDBDatabase | null = null;
   try {
     const database = await open();
     db = database;
     return await new Promise<unknown>((resolve, reject) => {
-      const req = database.transaction(STORE).objectStore(STORE).get(KEY);
+      const req = database.transaction(STORE).objectStore(STORE).get(key);
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     });
@@ -315,29 +395,52 @@ export async function loadSave(): Promise<SaveLoadResult> {
   let idbHadValue = false;
   if (typeof indexedDB !== 'undefined') {
     try {
-      idbValue = await readIndexedDb();
+      idbValue = await readIndexedDb(KEY);
       idbHadValue = idbValue !== undefined;
     } catch (e) {
+      idbReadFailed = true;
       console.warn('Spielstand konnte nicht aus IndexedDB geladen werden', e);
     }
   }
   const idb = idbHadValue ? migrateWithWarnings(idbValue) : null;
-  const mirror = migrateWithWarnings(readMirror());
+  const mirrorValue = readMirror();
+  const mirror = migrateWithWarnings(mirrorValue);
+  const unreadable = idbHadValue && !idb ? idbValue : mirrorValue !== undefined && !mirror ? mirrorValue : undefined;
+  const extra = unreadable === undefined ? {} : { unreadable };
   if (idb && mirror) {
     // Beim Schließen liegt IndexedDB regelmäßig hinter der synchronen Notfallkopie zurück. Das ist der
     // Normalfall und kein Datenverlust, deshalb ohne Warnung.
     return (mirror.state.savedAt ?? 0) > (idb.state.savedAt ?? 0) ? mirror : idb;
   }
-  if (idb) return idb;
+  if (idb) return { ...idb, ...extra };
   const warnings: string[] = [];
-  if (idbHadValue) warnings.push('Der gespeicherte Spielstand hatte ein unbekanntes Format.');
+  if (unreadable !== undefined)
+    warnings.push('Der gespeicherte Spielstand hat ein unbekanntes Format. Er wird gesichert und nicht gelöscht.');
   if (mirror) {
     return {
       state: mirror.state,
       warnings: [...warnings, 'Der Spielstand wurde aus der Notfallkopie geladen.', ...mirror.warnings],
+      ...extra,
     };
   }
-  return { state: emptySave(), warnings };
+  return { state: emptySave(), warnings, ...extra };
+}
+
+/** Früher gesicherter, unlesbarer Spielstand (falls vorhanden). */
+export async function loadBackup(): Promise<unknown> {
+  if (typeof indexedDB !== 'undefined') {
+    try {
+      const value = await readIndexedDb(BACKUP_KEY);
+      if (value !== undefined) return value;
+    } catch {
+      // weiter mit der Notfallkopie
+    }
+  }
+  try {
+    return parseStored(localStorage.getItem(MIRROR_BACKUP));
+  } catch {
+    return undefined;
+  }
 }
 
 /** Speichert den Spielstand und meldet, ob er dauerhaft geschrieben werden konnte. */
@@ -352,10 +455,27 @@ export async function writeSave(state: SaveState): Promise<boolean> {
     db = database;
     await new Promise<void>((resolve, reject) => {
       const tx = database.transaction(STORE, 'readwrite');
-      tx.objectStore(STORE).put(stamped, KEY);
+      const store = tx.objectStore(STORE);
+      const current = store.get(KEY);
+      current.onsuccess = () => {
+        const value: unknown = current.result;
+        if (value === undefined || (isReadable(value) && !idbReadFailed)) {
+          store.put(stamped, KEY);
+          return;
+        }
+        // Eine ältere Sicherung weicht auf einen eigenen Schlüssel aus, damit nichts verloren geht.
+        const older = store.get(BACKUP_KEY);
+        older.onsuccess = () => {
+          if (older.result !== undefined) store.put(older.result, `${BACKUP_KEY}-${Date.now()}`);
+          store.put(value, BACKUP_KEY);
+          store.put(stamped, KEY);
+        };
+      };
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
     });
+    idbReadFailed = false;
     return true;
   } catch (e) {
     console.warn('Spielstand konnte nicht in IndexedDB gespeichert werden', e);
@@ -365,8 +485,10 @@ export async function writeSave(state: SaveState): Promise<boolean> {
   }
 }
 
-export function exportSave(state: SaveState): void {
-  const blob = new Blob([JSON.stringify(state, null, 1)], { type: 'application/json' });
+export function exportSave(state: unknown): void {
+  const blob = new Blob([typeof state === 'string' ? state : JSON.stringify(state, null, 1)], {
+    type: 'application/json',
+  });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

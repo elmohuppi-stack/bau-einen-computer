@@ -432,17 +432,20 @@ function scheduleGates(gates: Gate[], driverOf: Int32Array): Step[] {
 
 // ---------------------------------------------------------------------------------------------
 
-const countCache = new WeakMap<ComponentDef, number>();
+/** Je Bibliothek, weil die Zahl auch von den verwendeten Bausteinen abhängt (z. B. nach einem sparsameren XOR). */
+const countCache = new WeakMap<Library, Map<ComponentDef, number>>();
 
 /** Zählt die NAND-Gatter, aus denen ein Baustein letztlich besteht (ohne Abkürzungen). */
 export function countGates(type: string, lib: Library): number {
   if (type === 'NAND') return 1;
   const def = lib[type];
   if (!def?.circuit) return 0;
-  const cached = countCache.get(def);
+  let counts = countCache.get(lib);
+  if (!counts) countCache.set(lib, (counts = new Map()));
+  const cached = counts.get(def);
   if (cached !== undefined) return cached;
   const c: Circuit = { nodes: [{ id: 'x', kind: 'COMP', type, x: 0, y: 0 }], wires: [] };
   const n = compile(c, lib, { shortcut: false }).gates.filter((g) => g.type === 'NAND').length;
-  countCache.set(def, n);
+  counts.set(def, n);
   return n;
 }

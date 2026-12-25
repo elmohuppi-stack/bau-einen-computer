@@ -4,6 +4,8 @@
 **Grundlage:** Projektreview (Dezember 2026), `README.md`, `docs/positionspapier.md`, Quellcode `src/**`
 **Zweck:** Dieses Dokument legt die überarbeiteten pädagogischen Leitlinien, das architektonische Zielbild und den verbindlichen Plan zur Umsetzung fest. Es ist Arbeits- und Entscheidungsgrundlage, nicht Marketingtext.
 
+> **Reihenfolge:** Was als Nächstes gebaut wird, steht in [ROADMAP.md](ROADMAP.md). Weicht dieser Plan davon ab, gilt die Roadmap.
+
 **Leitsatz:** *Verstehen vor Erledigen. Ehrlichkeit vor Tempo. Ein robuster Kern vor vielen Kapiteln.*
 
 ---

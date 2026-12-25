@@ -6,11 +6,31 @@ import type { Level } from './levels';
 export interface LevelReport extends TestReport {
   /** Anzahl der NAND-Gatter (nur bei Aufgaben mit Höchstzahl). */
   nandCount?: number;
+  /** Längster Weg in NAND-Stufen bis zu einem Ausgang (nur bei bestandenen Prüfungen gesetzt). */
+  depth?: number;
 }
 
 /** Zählt die NAND-Gatter einer Schaltung, alle Bausteine vollständig zerlegt. */
 export function nandCountOf(circuit: Circuit, lib: Library): number {
   return compile(circuit, lib, { shortcut: false }).gates.filter((g) => g.type === 'NAND').length;
+}
+
+/**
+ * Längster Weg in NAND-Stufen von einem Eingang oder Speicher bis zu einem Ausgang. Jede Stufe kostet Zeit, die
+ * Gatter laufen hintereinander. Parallele Gatter zählen nur einmal. Bausteine werden vollständig zerlegt.
+ */
+export function nandDepthOf(circuit: Circuit, lib: Library): number {
+  const c = compile(circuit, lib, { shortcut: false });
+  const depth = new Map<number, number>();
+  for (const step of c.schedule) {
+    for (const gi of step.gates) {
+      const g = c.gates[gi];
+      const d = 1 + Math.max(0, ...g.ins.map((n) => depth.get(n) ?? 0));
+      for (const out of g.outs) depth.set(out, Math.max(depth.get(out) ?? 0, d));
+    }
+  }
+  const outNets = c.outputs.flatMap((o) => [...Array(o.width).keys()].map((i) => o.net + i));
+  return Math.max(0, ...outNets.map((n) => depth.get(n) ?? 0));
 }
 
 /** Sammelt alle Bausteintypen, die in der Schaltung und ihren inneren Schaltungen vorkommen. */
@@ -58,6 +78,17 @@ export function runLevel(circuit: Circuit, lib: Library, level: Level, compiled?
     }
   }
 
+  for (const [type, max] of Object.entries(level.maxParts ?? {})) {
+    const n = circuit.nodes.filter((node) => node.kind === 'COMP' && node.type === type).length;
+    if (n > max) {
+      report.passed = false;
+      report.problems = [
+        ...report.problems,
+        `Du verwendest ${n} × „${lib[type]?.name ?? type}“, erlaubt sind höchstens ${max}.`,
+      ];
+    }
+  }
+
   if (level.maxNand !== undefined) {
     try {
       const n = nandCountOf(circuit, lib);
@@ -72,6 +103,22 @@ export function runLevel(circuit: Circuit, lib: Library, level: Level, compiled?
     } catch (e) {
       report.passed = false;
       report.problems = [...report.problems, `Die Gatterzahl konnte nicht berechnet werden: ${errorMessage(e)}`];
+    }
+  }
+  if (report.passed && (level.maxDepth !== undefined || level.showDepth)) {
+    try {
+      const d = nandDepthOf(circuit, lib);
+      report.depth = d;
+      if (level.maxDepth !== undefined && d > level.maxDepth) {
+        report.passed = false;
+        report.problems = [
+          ...report.problems,
+          `Die Schaltung braucht ${d} NAND-Stufen, erlaubt sind höchstens ${level.maxDepth}.`,
+        ];
+      }
+    } catch (e) {
+      report.passed = false;
+      report.problems = [...report.problems, `Die Tiefe konnte nicht berechnet werden: ${errorMessage(e)}`];
     }
   }
   return report;

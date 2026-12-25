@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { emptySave, isCircuit, loadSave, migrate, migrateWithWarnings, writeSave } from './db';
+import { emptySave, isCircuit, loadBackup, loadSave, migrate, migrateWithWarnings, writeSave } from './db';
 
 const validCircuit = () => ({
   nodes: [
@@ -224,6 +224,30 @@ describe('Spielstand-Migration und -Validierung', () => {
     await expect(writeSave(emptySave())).resolves.toBe(false);
   });
 
+  it('sichert eine unlesbare Notfallkopie, bevor sie überschrieben wird', async () => {
+    const future = JSON.stringify({ version: 4, completed: ['light'] });
+    for (const raw of [future, '{kaputt']) {
+      const map = new Map([['logic-factory-save-mirror', raw]]);
+      vi.stubGlobal('localStorage', {
+        getItem: (key: string) => map.get(key) ?? null,
+        setItem: (key: string, value: string) => map.set(key, value),
+      });
+      const loaded = await loadSave();
+      expect(loaded.unreadable).toBeDefined();
+      expect(loaded.warnings.join(' ')).toContain('gesichert');
+      await writeSave(loaded.state);
+      await writeSave(loaded.state);
+      expect(map.get('logic-factory-save-mirror-backup')).toBe(raw);
+      expect(await loadBackup()).toEqual(raw === future ? JSON.parse(future) : raw);
+    }
+  });
+
+  it('behandelt den Zwischenstand alter „mit Lösung“-Aufgaben als geladene Lösung', () => {
+    const state = migrate({ version: 2, assisted: ['not', 'and'], drafts: { not: validCircuit() } })!;
+    expect(state.solutionLoaded).toEqual(['not']);
+    expect(migrate({ ...state, solutionLoaded: [] })!.solutionLoaded).toEqual([]);
+  });
+
   it('ignoriert reservierte Objekt-Schlüssel aus importierten Daten', () => {
     const raw = JSON.parse(
       '{"version":2,"library":{"__proto__":{"name":"x","inputs":[],"outputs":[]}},"drafts":{"constructor":{}}}',
@@ -240,12 +264,14 @@ describe('Spielstand-Migration und -Validierung', () => {
     expect(migrateWithWarnings(null)).toBeNull();
     expect(migrateWithWarnings('kaputt')).toBeNull();
     expect(migrate({ version: 2 })).toEqual({
-      version: 2,
+      version: 3,
       completed: [],
       assisted: [],
+      solutionLoaded: [],
       library: {},
       drafts: {},
       sandbox: null,
+      predictions: {},
     });
   });
 });
