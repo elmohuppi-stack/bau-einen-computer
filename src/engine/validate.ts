@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import type { Compiled } from './compile';
 import { compileExpr } from './expr';
 import { Simulation } from './simulate';
@@ -96,14 +97,20 @@ function check(c: Compiled, inPorts: Port[], outPorts: Port[]) {
   const problems: string[] = [];
   const ins = inPorts.map((p) => {
     const pin = c.inputs.find((i) => i.label === p.name);
-    if (!pin) problems.push(`Eingang „${p.name}“ fehlt.`);
-    else if (pin.width !== p.width) problems.push(`Eingang „${p.name}“ muss ${p.width} Bit breit sein.`);
+    if (!pin) problems.push(t(`Eingang „${p.name}“ fehlt.`, `Input “${p.name}” is missing.`));
+    else if (pin.width !== p.width)
+      problems.push(
+        t(`Eingang „${p.name}“ muss ${p.width} Bit breit sein.`, `Input “${p.name}” has to be ${p.width} bits wide.`),
+      );
     return pin;
   });
   const outs = outPorts.map((p) => {
     const pin = c.outputs.find((o) => o.label === p.name);
-    if (!pin) problems.push(`Ausgang „${p.name}“ fehlt.`);
-    else if (pin.width !== p.width) problems.push(`Ausgang „${p.name}“ muss ${p.width} Bit breit sein.`);
+    if (!pin) problems.push(t(`Ausgang „${p.name}“ fehlt.`, `Output “${p.name}” is missing.`));
+    else if (pin.width !== p.width)
+      problems.push(
+        t(`Ausgang „${p.name}“ muss ${p.width} Bit breit sein.`, `Output “${p.name}” has to be ${p.width} bits wide.`),
+      );
     return pin;
   });
   for (const e of c.errors) problems.push(e);
@@ -119,7 +126,7 @@ function invalidReport(kind: 'comb' | 'seq', message: string): TestReport {
     kind,
     rows: [],
     passed: false,
-    problems: [`Die Aufgabe ist fehlerhaft: ${message}`],
+    problems: [t(`Die Aufgabe ist fehlerhaft: ${message}`, `The task is broken: ${message}`)],
     exhaustive: false,
   };
 }
@@ -142,7 +149,8 @@ export function runSpec(c: Compiled, inPorts: Port[], outPorts: Port[], spec: Sp
     try {
       exprs = outPorts.map((p) => {
         const src = spec.outputs[p.name];
-        if (src === undefined) throw new Error(`Aufgabe: Ausdruck für „${p.name}“ fehlt`);
+        if (src === undefined)
+          throw new Error(t(`Aufgabe: Ausdruck für „${p.name}“ fehlt`, `Task: expression for “${p.name}” is missing`));
         return compileExpr(src);
       });
     } catch (e) {
@@ -164,16 +172,26 @@ export function runSpec(c: Compiled, inPorts: Port[], outPorts: Port[], spec: Sp
     } catch (e) {
       return invalidReport('comb', errorMessage(e));
     }
-    if (unstable) problems.push('Die Schaltung kommt nicht zur Ruhe (ein Signal schwingt).');
+    if (unstable)
+      problems.push(
+        t(
+          'Die Schaltung kommt nicht zur Ruhe (ein Signal schwingt).',
+          'The circuit does not settle (a signal is oscillating).',
+        ),
+      );
     return { kind: 'comb', rows, passed: ready && rows.every((r) => r.ok), problems, exhaustive };
   }
 
   // Testablauf
-  if (!Array.isArray(spec.steps)) return invalidReport('seq', 'Der Testablauf fehlt.');
+  if (!Array.isArray(spec.steps))
+    return invalidReport('seq', t('Der Testablauf fehlt.', 'The test sequence is missing.'));
   const steps: SeqStep[] = spec.steps;
   for (const step of steps) {
     if (!step || typeof step !== 'object')
-      return invalidReport('seq', 'Der Testablauf enthält einen ungültigen Schritt.');
+      return invalidReport(
+        'seq',
+        t('Der Testablauf enthält einen ungültigen Schritt.', 'The test sequence contains an invalid step.'),
+      );
   }
   const current: Record<string, number> = Object.fromEntries(inPorts.map((p) => [p.name, 0]));
   const vec = () => inPorts.map((p) => current[p.name]);
@@ -207,7 +225,13 @@ export function runSpec(c: Compiled, inPorts: Port[], outPorts: Port[], spec: Sp
     const ok = ready && stable && expected.every((e, i) => e === null || e === actual[i]);
     return { inputs: vec(), expected, actual, ok, note: step.note, clock: step.clock };
   });
-  if (unstableSeq) problems.push('Die Schaltung kommt nicht zur Ruhe (ein Signal schwingt).');
+  if (unstableSeq)
+    problems.push(
+      t(
+        'Die Schaltung kommt nicht zur Ruhe (ein Signal schwingt).',
+        'The circuit does not settle (a signal is oscillating).',
+      ),
+    );
   return { kind: 'seq', rows, passed: ready && !unstableSeq && rows.every((r) => r.ok), problems, exhaustive: true };
 }
 

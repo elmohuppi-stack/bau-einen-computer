@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { countGates } from '../engine/compile';
 import { cloneCircuit, type Circuit, type ComponentDef, type Library } from '../engine/types';
 import { inId, outId } from './builder';
@@ -95,7 +96,7 @@ export function defFromCircuit(id: string, name: string, circuit: Circuit): Comp
     id,
     name,
     symbol: name.slice(0, 4),
-    description: 'Eigener Baustein aus der Freien Werkstatt.',
+    description: t('Eigener Baustein aus der Freien Werkstatt.', 'Your own part from the free workshop.'),
     inputs: ins.map((n) => ({ name: n.label ?? '?', width: n.width ?? 1 })),
     outputs: outs.map((n) => ({ name: n.label ?? '?', width: n.width ?? 1 })),
     inputNodes: ins.map((n) => n.id),

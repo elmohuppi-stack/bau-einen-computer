@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { PRIMITIVES } from './primitives';
 import { Simulation } from './simulate';
 import { maskOf, type Circuit, type ComponentDef, type Library } from './types';
@@ -199,7 +200,9 @@ export function compile(circuit: Circuit, lib: Library, opts: CompileOptions = {
 
   const walk = (c: Circuit, path: string, stack: string[]) => {
     if (stack.length > MAX_DEPTH) {
-      addError('Schaltung ist zu tief verschachtelt (Rekursion?).');
+      addError(
+        t('Schaltung ist zu tief verschachtelt (Rekursion?).', 'The circuit is nested too deeply (recursion?).'),
+      );
       return;
     }
     for (const n of c.nodes) {
@@ -220,7 +223,7 @@ export function compile(circuit: Circuit, lib: Library, opts: CompileOptions = {
         const type = n.type ?? '?';
         const def = type in PRIMITIVES ? PRIMITIVES[type].def : lib[type];
         if (!def) {
-          addError(`Unbekannter Baustein „${type}“.`);
+          addError(t(`Unbekannter Baustein „${type}“.`, `Unknown part “${type}”.`));
           continue;
         }
         const insK = def.inputs.map((p, i) => {
@@ -247,11 +250,11 @@ export function compile(circuit: Circuit, lib: Library, opts: CompileOptions = {
           continue;
         }
         if (!def.circuit) {
-          addError(`Baustein „${def.name}“ hat keine Schaltung.`);
+          addError(t(`Baustein „${def.name}“ hat keine Schaltung.`, `Part “${def.name}” has no circuit.`));
           continue;
         }
         if (stack.includes(type)) {
-          addError(`Baustein „${def.name}“ enthält sich selbst.`);
+          addError(t(`Baustein „${def.name}“ enthält sich selbst.`, `Part “${def.name}” contains itself.`));
           continue;
         }
 
@@ -279,12 +282,12 @@ export function compile(circuit: Circuit, lib: Library, opts: CompileOptions = {
         def.inputs.forEach((_, i) => {
           const innerNode = def.inputNodes?.[i];
           if (innerNode && !link(insK[i], pinKey(inner, innerNode, 'o', 0)))
-            addError(`Baustein „${def.name}“ ist inkonsistent.`);
+            addError(t(`Baustein „${def.name}“ ist inkonsistent.`, `Part “${def.name}” is inconsistent.`));
         });
         def.outputs.forEach((_, i) => {
           const innerNode = def.outputNodes?.[i];
           if (innerNode && !link(outsK[i], pinKey(inner, innerNode, 'i', 0)))
-            addError(`Baustein „${def.name}“ ist inkonsistent.`);
+            addError(t(`Baustein „${def.name}“ ist inkonsistent.`, `Part “${def.name}” is inconsistent.`));
         });
         walk(def.circuit, inner, [...stack, type]);
       }
@@ -297,10 +300,15 @@ export function compile(circuit: Circuit, lib: Library, opts: CompileOptions = {
         if (path === '') {
           badWires.add(w.id);
           addError(
-            `Eine Leitung verbindet ${width.get(a)} Bit mit ${width.get(b)} Bit. Dazu brauchst du einen Teiler oder Bündler.`,
+            t(
+              `Eine Leitung verbindet ${width.get(a)} Bit mit ${width.get(b)} Bit. Dazu brauchst du einen Teiler oder Bündler.`,
+              `A wire connects ${width.get(a)} bits to ${width.get(b)} bits. You need a splitter or merger for that.`,
+            ),
           );
         } else {
-          addError('Ein Baustein enthält eine Leitung mit falscher Breite.');
+          addError(
+            t('Ein Baustein enthält eine Leitung mit falscher Breite.', 'A part contains a wire of the wrong width.'),
+          );
         }
       }
     }
@@ -336,7 +344,9 @@ export function compile(circuit: Circuit, lib: Library, opts: CompileOptions = {
     driverCount.set(n, (driverCount.get(n) ?? 0) + 1);
   }
   if ([...driverCount.values()].some((c) => c > 1)) {
-    addError('Zwei Ausgänge treiben dieselbe Leitung (Kurzschluss).');
+    addError(
+      t('Zwei Ausgänge treiben dieselbe Leitung (Kurzschluss).', 'Two outputs drive the same wire (short circuit).'),
+    );
   }
 
   const driverOf = new Int32Array(netCount).fill(-1);
@@ -455,8 +465,8 @@ export function describeParts(type: string, lib: Library): string {
   const nand = countGates(type, lib);
   const c: Circuit = { nodes: [{ id: 'x', kind: 'COMP', type, x: 0, y: 0 }], wires: [] };
   const ff = compile(c, lib, { shortcut: false }).dffs.length;
-  const gates = `${nand} NAND-Gattern`;
+  const gates = t(`${nand} NAND-Gattern`, `${nand} NAND gates`);
   if (!ff) return gates;
-  const flops = ff === 1 ? '1 Flip-Flop' : `${ff} Flip-Flops`;
-  return nand ? `${gates} und ${flops}` : flops;
+  const flops = ff === 1 ? t('1 Flip-Flop', '1 flip-flop') : t(`${ff} Flip-Flops`, `${ff} flip-flops`);
+  return nand ? `${gates} ${t('und', 'and')} ${flops}` : flops;
 }

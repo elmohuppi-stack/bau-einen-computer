@@ -4,7 +4,7 @@ import { runLevel } from './check';
 import { commonInFailures, compareRuns, countChanges } from './debug';
 import { LEVELS } from './levels';
 import { withLoans } from './loan';
-import { METHODS, methodById } from './methods';
+import { methods, methodById } from './methods';
 
 const vote = LEVELS.find((l) => l.id === 'repair-vote')!;
 
@@ -36,7 +36,7 @@ describe('Fehlersuche', () => {
   it('jede genannte Methode gibt es, und jede Reparaturaufgabe erklärt ihre Ursache', () => {
     for (const l of LEVELS) if (l.method) expect(methodById(l.method), l.id).toBeDefined();
     for (const l of LEVELS.filter((x) => x.tag === 'Reparatur')) expect(l.cause, l.id).toBeTruthy();
-    expect(new Set(METHODS.map((m) => m.id)).size).toBe(METHODS.length);
+    expect(new Set(methods().map((m) => m.id)).size).toBe(methods().length);
   });
 
   it('die Methoden-Aufgabe zum Vergleichen weicht anfangs in genau zwei Feldern ab', () => {

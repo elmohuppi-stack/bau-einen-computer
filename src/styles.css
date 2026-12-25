@@ -1126,3 +1126,32 @@ button.pressed {
     max-height: 32vh;
   }
 }
+
+/* Hauptmenü */
+.menu {
+  height: 100%;
+  overflow-y: auto;
+  display: flex;
+  padding: 24px 16px;
+}
+.menu-box {
+  margin: auto;
+  width: min(360px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: center;
+}
+.menu-box > button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 12px;
+}
+.menu-box > button .small {
+  font-weight: 400;
+}
+.menu-lang {
+  align-self: center;
+  margin-top: 8px;
+}

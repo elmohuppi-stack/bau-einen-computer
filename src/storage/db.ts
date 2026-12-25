@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import {
   MAX_WIDTH,
   maskOf,
@@ -73,7 +74,7 @@ function open(): Promise<IDBDatabase> {
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
-    req.onblocked = () => reject(new Error('Die Datenbank ist blockiert.'));
+    req.onblocked = () => reject(new Error(t('Die Datenbank ist blockiert.', 'The database is blocked.')));
   });
 }
 
@@ -98,7 +99,7 @@ function portWasClamped(raw: unknown, port: Port): boolean {
 
 function normalizeCircuit(raw: unknown, label: string, warnings: string[]): Circuit | null {
   if (!isRecord(raw) || !Array.isArray(raw.nodes) || !Array.isArray(raw.wires)) {
-    warnings.push(`${label} war beschädigt und wurde verworfen.`);
+    warnings.push(t(`${label} war beschädigt und wurde verworfen.`, `${label} was damaged and has been discarded.`));
     return null;
   }
   const nodes: CNode[] = [];
@@ -153,9 +154,27 @@ function normalizeCircuit(raw: unknown, label: string, warnings: string[]): Circ
       to: { node: to.node, pin: Math.max(0, Math.trunc(to.pin)) },
     });
   }
-  if (droppedNodes) warnings.push(`${label}: ${droppedNodes} ungültige Knoten wurden entfernt.`);
-  if (droppedWires) warnings.push(`${label}: ${droppedWires} ungültige Leitungen wurden entfernt.`);
-  if (clampedWidth) warnings.push(`${label}: Eine Busbreite wurde auf ${MAX_WIDTH} Bit begrenzt.`);
+  if (droppedNodes)
+    warnings.push(
+      t(
+        `${label}: ${droppedNodes} ungültige Knoten wurden entfernt.`,
+        `${label}: ${droppedNodes} invalid nodes were removed.`,
+      ),
+    );
+  if (droppedWires)
+    warnings.push(
+      t(
+        `${label}: ${droppedWires} ungültige Leitungen wurden entfernt.`,
+        `${label}: ${droppedWires} invalid wires were removed.`,
+      ),
+    );
+  if (clampedWidth)
+    warnings.push(
+      t(
+        `${label}: Eine Busbreite wurde auf ${MAX_WIDTH} Bit begrenzt.`,
+        `${label}: a bus width was limited to ${MAX_WIDTH} bits.`,
+      ),
+    );
   return { nodes, wires };
 }
 
@@ -167,7 +186,9 @@ function normalizeDef(id: string, raw: unknown, warnings: string[]): ComponentDe
     !Array.isArray(raw.inputs) ||
     !Array.isArray(raw.outputs)
   ) {
-    warnings.push(`Der Baustein „${id}“ war beschädigt und wurde verworfen.`);
+    warnings.push(
+      t(`Der Baustein „${id}“ war beschädigt und wurde verworfen.`, `Part “${id}” was damaged and has been discarded.`),
+    );
     return null;
   }
   const rawInputs = raw.inputs as unknown[];
@@ -175,7 +196,12 @@ function normalizeDef(id: string, raw: unknown, warnings: string[]): ComponentDe
   const inputs = rawInputs.map(normalizePort);
   const outputs = rawOutputs.map(normalizePort);
   if (inputs.some((p) => !p) || outputs.some((p) => !p)) {
-    warnings.push(`Der Baustein „${id}“ hatte ungültige Anschlüsse und wurde verworfen.`);
+    warnings.push(
+      t(
+        `Der Baustein „${id}“ hatte ungültige Anschlüsse und wurde verworfen.`,
+        `Part “${id}” had invalid terminals and has been discarded.`,
+      ),
+    );
     return null;
   }
   const inPorts = inputs as Port[];
@@ -184,11 +210,16 @@ function normalizeDef(id: string, raw: unknown, warnings: string[]): ComponentDe
     inPorts.some((p, i) => portWasClamped(rawInputs[i], p)) ||
     outPorts.some((p, i) => portWasClamped(rawOutputs[i], p))
   ) {
-    warnings.push(`Der Baustein „${id}“: Eine Busbreite wurde auf ${MAX_WIDTH} Bit begrenzt.`);
+    warnings.push(
+      t(
+        `Der Baustein „${id}“: Eine Busbreite wurde auf ${MAX_WIDTH} Bit begrenzt.`,
+        `Part “${id}”: a bus width was limited to ${MAX_WIDTH} bits.`,
+      ),
+    );
   }
   let circuit: Circuit | undefined;
   if (raw.circuit != null) {
-    circuit = normalizeCircuit(raw.circuit, `Der Baustein „${id}“`, warnings) ?? undefined;
+    circuit = normalizeCircuit(raw.circuit, t(`Der Baustein „${id}“`, `Part “${id}”`), warnings) ?? undefined;
     if (!circuit) return null;
   }
   const readNodeList = (v: unknown): string[] | null =>
@@ -201,7 +232,12 @@ function normalizeDef(id: string, raw: unknown, warnings: string[]): ComponentDe
       const derived = circuit.nodes.filter((n) => n.kind === 'INPUT').map((n) => n.id);
       if (derived.length === inPorts.length) inputNodes = derived;
       else {
-        warnings.push(`Der Baustein „${id}“ hat eine unvollständige Schnittstelle und wurde verworfen.`);
+        warnings.push(
+          t(
+            `Der Baustein „${id}“ hat eine unvollständige Schnittstelle und wurde verworfen.`,
+            `Part “${id}” has an incomplete interface and has been discarded.`,
+          ),
+        );
         return null;
       }
     }
@@ -209,7 +245,12 @@ function normalizeDef(id: string, raw: unknown, warnings: string[]): ComponentDe
       const derived = circuit.nodes.filter((n) => n.kind === 'OUTPUT').map((n) => n.id);
       if (derived.length === outPorts.length) outputNodes = derived;
       else {
-        warnings.push(`Der Baustein „${id}“ hat eine unvollständige Schnittstelle und wurde verworfen.`);
+        warnings.push(
+          t(
+            `Der Baustein „${id}“ hat eine unvollständige Schnittstelle und wurde verworfen.`,
+            `Part “${id}” has an incomplete interface and has been discarded.`,
+          ),
+        );
         return null;
       }
     }
@@ -267,11 +308,22 @@ export function migrateWithWarnings(raw: unknown): SaveLoadResult | null {
 
   const library: Library = {};
   if (raw.library != null) {
-    if (!isRecord(raw.library)) warnings.push('Die Bausteinbibliothek war beschädigt und wurde verworfen.');
+    if (!isRecord(raw.library))
+      warnings.push(
+        t(
+          'Die Bausteinbibliothek war beschädigt und wurde verworfen.',
+          'The part library was damaged and has been discarded.',
+        ),
+      );
     else {
       for (const [id, value] of Object.entries(raw.library)) {
         if (RESERVED_KEYS.has(id)) {
-          warnings.push(`Der Bausteinname „${id}“ ist reserviert und wurde ignoriert.`);
+          warnings.push(
+            t(
+              `Der Bausteinname „${id}“ ist reserviert und wurde ignoriert.`,
+              `The part name “${id}” is reserved and was ignored.`,
+            ),
+          );
           continue;
         }
         const def = normalizeDef(id, value, warnings);
@@ -282,20 +334,32 @@ export function migrateWithWarnings(raw: unknown): SaveLoadResult | null {
 
   const drafts: Record<string, Circuit> = {};
   if (raw.drafts != null) {
-    if (!isRecord(raw.drafts)) warnings.push('Die Zwischenstände waren beschädigt und wurden verworfen.');
+    if (!isRecord(raw.drafts))
+      warnings.push(
+        t(
+          'Die Zwischenstände waren beschädigt und wurden verworfen.',
+          'The drafts were damaged and have been discarded.',
+        ),
+      );
     else {
       for (const [id, value] of Object.entries(raw.drafts)) {
         if (RESERVED_KEYS.has(id)) {
-          warnings.push(`Der Zwischenstand „${id}“ hat einen reservierten Namen und wurde ignoriert.`);
+          warnings.push(
+            t(
+              `Der Zwischenstand „${id}“ hat einen reservierten Namen und wurde ignoriert.`,
+              `Draft “${id}” has a reserved name and was ignored.`,
+            ),
+          );
           continue;
         }
-        const circuit = normalizeCircuit(value, `Der Zwischenstand zu „${id}“`, warnings);
+        const circuit = normalizeCircuit(value, t(`Der Zwischenstand zu „${id}“`, `The draft for “${id}”`), warnings);
         if (circuit) drafts[id] = circuit;
       }
     }
   }
 
-  const sandbox = raw.sandbox == null ? null : normalizeCircuit(raw.sandbox, 'Die Freie Werkstatt', warnings);
+  const sandbox =
+    raw.sandbox == null ? null : normalizeCircuit(raw.sandbox, t('Die Freie Werkstatt', 'The free workshop'), warnings);
 
   // Ältere Spielstände kennen das Feld nicht: Dort gilt der Zwischenstand einer „mit Lösung“ markierten Aufgabe als geladen.
   const solutionLoaded = Array.isArray(raw.solutionLoaded)
@@ -420,11 +484,20 @@ export async function loadSave(): Promise<SaveLoadResult> {
   if (idb) return { ...idb, ...extra };
   const warnings: string[] = [];
   if (unreadable !== undefined)
-    warnings.push('Der gespeicherte Spielstand hat ein unbekanntes Format. Er wird gesichert und nicht gelöscht.');
+    warnings.push(
+      t(
+        'Der gespeicherte Spielstand hat ein unbekanntes Format. Er wird gesichert und nicht gelöscht.',
+        'The saved game has an unknown format. It is backed up, not deleted.',
+      ),
+    );
   if (mirror) {
     return {
       state: mirror.state,
-      warnings: [...warnings, 'Der Spielstand wurde aus der Notfallkopie geladen.', ...mirror.warnings],
+      warnings: [
+        ...warnings,
+        t('Der Spielstand wurde aus der Notfallkopie geladen.', 'The saved game was loaded from the emergency copy.'),
+        ...mirror.warnings,
+      ],
       ...extra,
     };
   }

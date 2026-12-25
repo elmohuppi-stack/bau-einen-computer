@@ -1,3 +1,4 @@
+import { portLabel, t } from '../i18n';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { compile, countGates, describeParts, failedCompiled } from '../engine/compile';
 import { formatValue } from '../engine/format';
@@ -250,7 +251,9 @@ export function Workspace(props: Props) {
   const view = useMemo(() => {
     let c = circuit;
     let path = '';
-    const crumbs: { name: string; depth: number }[] = [{ name: level ? level.title : 'Werkstatt', depth: 0 }];
+    const crumbs: { name: string; depth: number }[] = [
+      { name: level ? level.title : t('Werkstatt', 'Workshop'), depth: 0 },
+    ];
     for (let i = 0; i < drill.length; i++) {
       const node = c.nodes.find((n) => n.id === drill[i]);
       const def = node && lib[node.type ?? ''];
@@ -270,12 +273,20 @@ export function Workspace(props: Props) {
     if (def.loaned) {
       // Das Innenleben ist die Musterlösung der übersprungenen Aufgabe und bleibt deshalb verborgen.
       setToast(
-        `${def.name} ist nur geliehen. Baue ihn in der Aufgabe „${levelTitleFor(def.id)}“ selbst, dann kannst du hineinschauen.`,
+        t(
+          `${def.name} ist nur geliehen. Baue ihn in der Aufgabe „${levelTitleFor(def.id)}“ selbst, dann kannst du hineinschauen.`,
+          `${def.name} is only on loan. Build it yourself in the task “${levelTitleFor(def.id)}”, then you can look inside.`,
+        ),
       );
       return;
     }
     if (def.primitive && !def.circuit) {
-      setToast(`${def.name} ist ein elementarer Baustein: ${def.description}`);
+      setToast(
+        t(
+          `${def.name} ist ein elementarer Baustein: ${def.description}`,
+          `${def.name} is a basic part: ${def.description}`,
+        ),
+      );
       return;
     }
     setDrill([...drill, nodeId]);
@@ -293,7 +304,8 @@ export function Workspace(props: Props) {
     const n = inputNode(nodeId);
     const w = n?.width ?? 1;
     const answer = window.prompt(
-      `Wert für ${n?.label ?? ''} (${signed ? `−${2 ** (w - 1)} bis ${2 ** (w - 1) - 1}` : `0 bis ${maskOf(w)}`})`,
+      t('Wert für', 'Value for') +
+        ` ${n?.label ?? ''} (${signed ? `−${2 ** (w - 1)} … ${2 ** (w - 1) - 1}` : `0 … ${maskOf(w)}`})`,
       formatValue(inputs[nodeId] ?? 0, w, signed),
     );
     if (answer === null) return;
@@ -379,22 +391,37 @@ export function Workspace(props: Props) {
       kind: 'COMP',
       type: d.id,
       name: d.name,
-      hint: `${d.description ?? ''}${d.primitive ? '' : ` Besteht aus ${describeParts(d.id, lib)}.`}`,
+      hint: `${d.description ?? ''}${d.primitive ? '' : t(` Besteht aus ${describeParts(d.id, lib)}.`, ` Made of ${describeParts(d.id, lib)}.`)}`,
     });
     const constItem: PaletteItem = {
       key: 'CONST',
       kind: 'CONST',
-      name: 'Konstante',
-      hint: 'Ein fester Wert, z. B. dauerhaft 1',
+      name: t(t('Konstante', 'Constant'), 'Constant'),
+      hint: t('Ein fester Wert, z. B. dauerhaft 1', 'A fixed value, e.g. a constant 1'),
     };
     if (level)
       return level.palette
         .map((id) => (id === 'CONST' ? constItem : lib[id] ? comp(lib[id]) : null))
         .filter((x): x is PaletteItem => !!x);
     return [
-      { key: 'IN', kind: 'INPUT', name: 'Schalter', hint: 'Eingang der Schaltung (Breite einstellbar)' },
-      { key: 'OUT', kind: 'OUTPUT', name: 'Lampe', hint: 'Ausgang der Schaltung (Breite einstellbar)' },
-      { key: 'CONST', kind: 'CONST', name: 'Konstante', hint: 'Ein fester Wert, z. B. dauerhaft 1' },
+      {
+        key: 'IN',
+        kind: 'INPUT',
+        name: t('Schalter', 'Switch'),
+        hint: t('Eingang der Schaltung (Breite einstellbar)', 'Input of the circuit (width adjustable)'),
+      },
+      {
+        key: 'OUT',
+        kind: 'OUTPUT',
+        name: t('Lampe', 'Lamp'),
+        hint: t('Ausgang der Schaltung (Breite einstellbar)', 'Output of the circuit (width adjustable)'),
+      },
+      {
+        key: 'CONST',
+        kind: 'CONST',
+        name: t('Konstante', 'Constant'),
+        hint: t('Ein fester Wert, z. B. dauerhaft 1', 'A fixed value, e.g. a constant 1'),
+      },
       ...Object.values(lib)
         .filter((d) => !d.hidden && !d.loaned)
         .map(comp),
@@ -444,22 +471,34 @@ export function Workspace(props: Props) {
     const ins = circuit.nodes.filter((n) => n.kind === 'INPUT');
     const outs = circuit.nodes.filter((n) => n.kind === 'OUTPUT');
     if (!ins.length || !outs.length) {
-      setToast('Ein Baustein braucht mindestens einen Schalter (Eingang) und eine Lampe (Ausgang).');
+      setToast(
+        t(
+          'Ein Baustein braucht mindestens einen Schalter (Eingang) und eine Lampe (Ausgang).',
+          'A part needs at least one switch (input) and one lamp (output).',
+        ),
+      );
       return;
     }
     const labels = [...ins, ...outs].map((n) => `${n.kind}:${n.label}`);
     if (new Set(labels).size !== labels.length) {
-      setToast('Jeder Schalter und jede Lampe braucht einen eigenen Namen.');
+      setToast(
+        t(
+          'Jeder Schalter und jede Lampe braucht einen eigenen Namen.',
+          'Every switch and every lamp needs its own name.',
+        ),
+      );
       return;
     }
     if (testCompiled.errors.length) {
-      setToast(`Die Schaltung hat noch einen Fehler: ${testCompiled.errors[0]}`);
+      setToast(
+        t('Die Schaltung hat noch einen Fehler', 'The circuit still has an error') + `: ${testCompiled.errors[0]}`,
+      );
       return;
     }
-    const name = window.prompt('Name des neuen Bausteins', 'MEIN');
+    const name = window.prompt(t('Name des neuen Bausteins', 'Name of the new part'), t('MEIN', 'MINE'));
     if (!name) return;
     const err = props.onSaveComponent(name.trim(), circuit);
-    setToast(err ?? `„${name.trim()}“ ist jetzt in deiner Bibliothek.`);
+    setToast(err ?? t(`„${name.trim()}“ ist jetzt in deiner Bibliothek.`, `“${name.trim()}” is now in your library.`));
   };
 
   const hasBus = testCompiled.inputs.some((p) => p.width > 1) || testCompiled.outputs.some((p) => p.width > 1);
@@ -491,13 +530,20 @@ export function Workspace(props: Props) {
     <div className="workspace">
       <header className="topbar">
         <button className="ghost" onClick={props.onBack}>
-          ← Übersicht
+          {level ? t('← Übersicht', '← Overview') : t('← Hauptmenü', '← Main menu')}
         </button>
-        <h1>{level ? level.title : 'Freie Werkstatt'}</h1>
+        <h1>{level ? level.title : t('Freie Werkstatt', 'Free workshop')}</h1>
         <div className="spacer" />
         {hasClock && (
-          <button className="ghost" onClick={pulseClock} title="Taktimpuls: clk geht kurz auf 1 und wieder auf 0">
-            ⏱ Takt
+          <button
+            className="ghost"
+            onClick={pulseClock}
+            title={t(
+              'Taktimpuls: clk geht kurz auf 1 und wieder auf 0',
+              'Clock pulse: clk goes to 1 briefly and back to 0',
+            )}
+          >
+            ⏱ {t('Takt', 'Clock')}
           </button>
         )}
         {hasClock && (
@@ -506,13 +552,13 @@ export function Workspace(props: Props) {
             aria-pressed={running}
             onClick={() => setRunning(!running)}
           >
-            {running ? '⏸ Anhalten' : '▶ Laufen'}
+            {running ? t('⏸ Anhalten', '⏸ Pause') : t('▶ Laufen', '▶ Run')}
           </button>
         )}
-        <button className="ghost" onClick={doUndo} title="Rückgängig (⌘Z)">
+        <button className="ghost" onClick={doUndo} title={t('Rückgängig (⌘Z)', 'Undo (⌘Z)')}>
           ↶
         </button>
-        <button className="ghost" onClick={doRedo} title="Wiederholen (⇧⌘Z)">
+        <button className="ghost" onClick={doRedo} title={t('Wiederholen (⇧⌘Z)', 'Redo (⇧⌘Z)')}>
           ↷
         </button>
         {hasBus && (
@@ -520,33 +566,40 @@ export function Workspace(props: Props) {
             className={`ghost ${signed ? 'pressed' : ''}`}
             aria-pressed={signed}
             onClick={() => setSigned(!signed)}
-            title="Buswerte mit Vorzeichen lesen (Zweierkomplement). Die Bits bleiben gleich."
+            title={t(
+              'Buswerte mit Vorzeichen lesen (Zweierkomplement). Die Bits bleiben gleich.',
+              'Read bus values as signed (two’s complement). The bits stay the same.',
+            )}
           >
-            ± Vorzeichen
+            ± {t('Vorzeichen', 'Signed')}
           </button>
         )}
-        <div className="segmented" role="group" aria-label="Ansicht">
+        <div className="segmented" role="group" aria-label={t('Ansicht', 'View')}>
           <button className={!signalView ? 'active' : ''} onClick={() => setSignalView(false)}>
-            Bausteinansicht
+            {t('Bausteinansicht', 'Part view')}
           </button>
           <button className={signalView ? 'active' : ''} onClick={() => setSignalView(true)}>
-            Signalansicht
+            {t('Signalansicht', 'Signal view')}
           </button>
         </div>
         <button className="ghost" onClick={() => setToolboxOpen(true)}>
-          Werkzeuge
+          {t('Werkzeuge', 'Tools')}
         </button>
         {level && (
           <button className="ghost" onClick={() => setIntroOpen(true)}>
-            Aufgabe
+            {t('Aufgabe', 'Task')}
           </button>
         )}
       </header>
 
       <div className="main">
         <aside className="palette">
-          <h3>Bauteile</h3>
-          {palette.length === 0 && <p className="muted small">In dieser Aufgabe brauchst du nur Leitungen.</p>}
+          <h3>{t('Bauteile', 'Parts')}</h3>
+          {palette.length === 0 && (
+            <p className="muted small">
+              {t('In dieser Aufgabe brauchst du nur Leitungen.', 'This task only needs wires.')}
+            </p>
+          )}
           {palette.map((p) => (
             <div
               key={p.key}
@@ -568,14 +621,21 @@ export function Workspace(props: Props) {
           ))}
           {loanedNames.length > 0 && (
             <p className="muted small">
-              Geliehene Bausteine hast du noch nicht selbst gebaut. Du kannst sie hier trotzdem ganz normal verwenden.
+              {t(
+                'Geliehene Bausteine hast du noch nicht selbst gebaut. Du kannst sie hier trotzdem ganz normal verwenden.',
+                'You have not built the borrowed parts yet. You can still use them here as usual.',
+              )}
             </p>
           )}
 
           {editable && selectedNode && (
             <div className="card inspector">
               <h3>
-                {selectedNode.kind === 'INPUT' ? 'Schalter' : selectedNode.kind === 'OUTPUT' ? 'Lampe' : 'Konstante'}
+                {selectedNode.kind === 'INPUT'
+                  ? t('Schalter', 'Switch')
+                  : selectedNode.kind === 'OUTPUT'
+                    ? t('Lampe', 'Lamp')
+                    : t('Konstante', 'Constant')}
               </h3>
               {selectedNode.kind !== 'CONST' && (
                 <label>
@@ -588,7 +648,7 @@ export function Workspace(props: Props) {
                 </label>
               )}
               <label>
-                Breite
+                {t('Breite', 'Width')}
                 <select
                   value={selectedNode.width ?? 1}
                   onChange={(e) => {
@@ -606,7 +666,7 @@ export function Workspace(props: Props) {
               </label>
               {selectedNode.kind === 'CONST' && (
                 <label>
-                  Wert
+                  {t('Wert', 'Value')}
                   <input
                     type="number"
                     min={0}
@@ -622,36 +682,50 @@ export function Workspace(props: Props) {
                   />
                 </label>
               )}
-              {duplicateLabel && <p className="fail small">Dieser Name ist schon vergeben.</p>}
+              {duplicateLabel && (
+                <p className="fail small">{t('Dieser Name ist schon vergeben.', 'This name is already taken.')}</p>
+              )}
             </div>
           )}
 
           <div className="palette-help muted small">
+            <p>{t('Ziehen oder klicken fügt Bauteile hinzu.', 'Drag or click to add parts.')}</p>
             <p>
-              <b>Ziehen</b> oder <b>klicken</b> fügt Bauteile hinzu.
+              {t(
+                'Leitung: von einem Anschluss zum anderen ziehen, oder beide nacheinander antippen. Ungefähr treffen reicht. Dicke Leitungen sind Busse mit mehreren Bit.',
+                'Wires: drag from one terminal to another, or tap both one after the other. Roughly is good enough. Thick wires are buses with several bits.',
+              )}
             </p>
             <p>
-              Leitung: von einem Anschluss zum anderen ziehen, oder beide nacheinander antippen. Ungefähr treffen
-              reicht. Dicke Leitungen sind Busse mit mehreren Bit.
+              {t(
+                'Anschlüsse umsortieren: Baustein antippen, dann ⇅ Anschlüsse.',
+                'Reorder terminals: tap a part, then ⇅ Terminals.',
+              )}
             </p>
             <p>
-              Anschlüsse umsortieren: Baustein antippen, dann <b>⇅ Anschlüsse</b>.
+              {t(
+                'Entf oder der Knopf Löschen entfernt die Auswahl.',
+                'Del or the Delete button removes the selection.',
+              )}
             </p>
             <p>
-              <b>Entf</b> oder der Knopf <b>Löschen</b> entfernt die Auswahl.
-            </p>
-            <p>
-              <b>Doppelklick</b> auf einen Baustein öffnet die Schaltungsansicht.
+              {t(
+                'Doppelklick auf einen Baustein öffnet die Schaltungsansicht.',
+                'Double-click a part to open its circuit.',
+              )}
             </p>
           </div>
           {!level && (
             <div className="palette-actions">
-              <button onClick={saveAsComponent}>Als Baustein speichern</button>
+              <button onClick={saveAsComponent}>{t('Als Baustein speichern', 'Save as part')}</button>
               <button
                 className="ghost"
-                onClick={() => window.confirm('Arbeitsfläche leeren?') && setCircuit({ nodes: [], wires: [] }, true)}
+                onClick={() =>
+                  window.confirm(t('Arbeitsfläche leeren?', 'Clear the workspace?')) &&
+                  setCircuit({ nodes: [], wires: [] }, true)
+                }
               >
-                Leeren
+                {t('Leeren', 'Clear')}
               </button>
             </div>
           )}
@@ -660,7 +734,7 @@ export function Workspace(props: Props) {
         <section className="stage">
           {drill.length > 0 && (
             <div className="breadcrumbs">
-              <span className="muted">Schaltungsansicht:</span>
+              <span className="muted">{t('Schaltungsansicht:', 'Circuit view:')}</span>
               {view.crumbs.map((c, i) => (
                 <span key={i}>
                   {i > 0 && <span className="muted"> › </span>}
@@ -673,7 +747,10 @@ export function Workspace(props: Props) {
                   </button>
                 </span>
               ))}
-              <span className="muted small"> (nur ansehen – Signale sind live)</span>
+              <span className="muted small">
+                {' '}
+                {t('(nur ansehen – Signale sind live)', '(view only – signals are live)')}
+              </span>
             </div>
           )}
           <Canvas
@@ -696,7 +773,10 @@ export function Workspace(props: Props) {
           />
           {!sim.stable && (
             <div className="banner warn">
-              Die Schaltung kommt nicht zur Ruhe – irgendwo schwingt ein Signal hin und her.
+              {t(
+                'Die Schaltung kommt nicht zur Ruhe – irgendwo schwingt ein Signal hin und her.',
+                'The circuit does not settle – somewhere a signal keeps flipping back and forth.',
+              )}
             </div>
           )}
           {compiled.errors.length > 0 && sim.stable && <div className="banner warn">{compiled.errors[0]}</div>}
@@ -706,75 +786,101 @@ export function Workspace(props: Props) {
         <aside className="side">
           {level && (
             <div className="card goal">
-              <h3>Ziel</h3>
+              <h3>{t('Ziel', 'Goal')}</h3>
               <p>{level.goal}</p>
               {level.maxNand !== undefined && (
                 <p className={`small ${nandNow > level.maxNand ? 'fail' : 'muted'}`}>
-                  NAND-Gatter: {nandNow} von höchstens {level.maxNand}
+                  {t('NAND-Gatter', 'NAND gates')}: {nandNow} {t('von höchstens', 'of at most')} {level.maxNand}
                 </p>
               )}
               {level.maxDepth !== undefined && (
                 <p className={`small ${depthNow > level.maxDepth ? 'fail' : 'muted'}`}>
-                  NAND-Stufen bis zum Ausgang: {depthNow} von höchstens {level.maxDepth}
+                  {t('NAND-Stufen bis zum Ausgang', 'NAND stages to the output')}: {depthNow}{' '}
+                  {t('von höchstens', 'of at most')} {level.maxDepth}
                 </p>
               )}
               <button className="primary wide" onClick={check}>
-                Schaltung prüfen
+                {t('Schaltung prüfen', 'Check circuit')}
               </button>
-              <button className="ghost wide" onClick={restart} title="Beginne die Aufgabe noch einmal von vorn">
-                {props.solutionLoaded ? 'Neu beginnen (ohne Lösung)' : 'Neu beginnen'}
+              <button
+                className="ghost wide"
+                onClick={restart}
+                title={t('Beginne die Aufgabe noch einmal von vorn', 'Start the task again from scratch')}
+              >
+                {props.solutionLoaded
+                  ? t('Neu beginnen (ohne Lösung)', 'Start over (without solution)')
+                  : t('Neu beginnen', 'Start over')}
               </button>
               {checked && !checked.passed && (
                 <p className="fail">
                   {level.hideExpected
-                    ? 'Deine Schaltung verhält sich noch nicht wie der geheime Baustein.'
-                    : `${checked.rows.filter((r) => !r.ok).length} von ${checked.rows.length} Tests fehlgeschlagen.`}
+                    ? t(
+                        'Deine Schaltung verhält sich noch nicht wie der geheime Baustein.',
+                        'Your circuit does not behave like the secret part yet.',
+                      )
+                    : t(
+                        `${checked.rows.filter((r) => !r.ok).length} von ${checked.rows.length} Tests fehlgeschlagen.`,
+                        `${checked.rows.filter((r) => !r.ok).length} of ${checked.rows.length} tests failed.`,
+                      )}
                 </p>
               )}
               {checked && !checked.passed && checked.problems.length > 0 && (
                 <p className="fail small">{checked.problems[0]}</p>
               )}
               {props.completed && !checked && (
-                <p className="ok small">{props.assisted ? '✓ Gelöst (mit Musterlösung)' : '✓ Bereits gelöst'}</p>
+                <p className="ok small">
+                  {props.assisted
+                    ? t('✓ Gelöst (mit Musterlösung)', '✓ Solved (with sample solution)')
+                    : t('✓ Bereits gelöst', '✓ Already solved')}
+                </p>
               )}
             </div>
           )}
 
           {level && props.completed && (
             <div className="card">
-              <h3>Das Prinzip</h3>
+              <h3>{t('Das Prinzip', 'The principle')}</h3>
               <p>{level.principle}</p>
-              {level.cause && !success && <p className="muted">Die Ursache: {level.cause}</p>}
+              {level.cause && !success && (
+                <p className="muted">
+                  {t('Die Ursache', 'The cause')}: {level.cause}
+                </p>
+              )}
             </div>
           )}
 
           <div className={`card table-card ${introOpen ? 'covered' : ''}`}>
-            <h3>{report?.kind === 'seq' ? 'Testablauf' : 'Wahrheitstabelle'}</h3>
+            <h3>{report?.kind === 'seq' ? t('Testablauf', 'Test sequence') : t('Wahrheitstabelle', 'Truth table')}</h3>
             {canGrid && (
-              <div className="segmented" role="group" aria-label="Darstellung der Tabelle">
+              <div className="segmented" role="group" aria-label={t('Darstellung der Tabelle', 'Table layout')}>
                 <button className={!grid ? 'active' : ''} onClick={() => setGrid(false)}>
-                  Liste
+                  {t('Liste', 'List')}
                 </button>
                 <button className={grid ? 'active' : ''} onClick={() => setGrid(true)}>
-                  2×2-Tafel
+                  {t('2×2-Tafel', '2×2 grid')}
                 </button>
               </div>
             )}
             {level && report?.kind === 'seq' ? (
               <>
                 <SeqTable
-                  inputs={level.inputs.map((p) => p.name)}
-                  outputs={level.outputs.map((p) => p.name)}
+                  inputs={level.inputs.map((p) => portLabel(p.name))}
+                  outputs={level.outputs.map((p) => portLabel(p.name))}
                   rows={tableRows}
                   showActual={!!checked}
                   format={formatCell}
                 />
-                <p className="muted small">Die Zeilen gelten nacheinander: Jede baut auf der vorigen auf.</p>
+                <p className="muted small">
+                  {t(
+                    'Die Zeilen gelten nacheinander: Jede baut auf der vorigen auf.',
+                    'The rows apply one after the other: each builds on the one before.',
+                  )}
+                </p>
               </>
             ) : canGrid && grid ? (
               <TruthGrid
-                inputs={level ? level.inputs.map((p) => p.name) : testCompiled.inputs.map((i) => i.label)}
-                outputs={level ? level.outputs.map((p) => p.name) : testCompiled.outputs.map((o) => o.label)}
+                inputs={level ? level.inputs.map((p) => portLabel(p.name)) : testCompiled.inputs.map((i) => i.label)}
+                outputs={level ? level.outputs.map((p) => portLabel(p.name)) : testCompiled.outputs.map((o) => o.label)}
                 rows={
                   level
                     ? tableRows.map((r) => ({ inputs: r.inputs, expected: r.expected, actual: r.actual }))
@@ -788,8 +894,8 @@ export function Workspace(props: Props) {
             ) : level && report ? (
               <>
                 <TruthTable
-                  inputs={level.inputs.map((p) => p.name)}
-                  outputs={level.outputs.map((p) => p.name)}
+                  inputs={level.inputs.map((p) => portLabel(p.name))}
+                  outputs={level.outputs.map((p) => portLabel(p.name))}
                   rows={tableRows.map((r) => ({ inputs: r.inputs, expected: r.expected, actual: r.actual, ok: r.ok }))}
                   current={currentRow}
                   onPick={setRow}
@@ -799,8 +905,10 @@ export function Workspace(props: Props) {
                 />
                 {!report.exhaustive && (
                   <p className="muted small">
-                    Zu viele Kombinationen für eine vollständige Tabelle. Geprüft werden {report.rows.length} Randfälle
-                    und Stichproben, gezeigt sind die ersten {MAX_TABLE_ROWS}.
+                    {t(
+                      `Zu viele Kombinationen für eine vollständige Tabelle. Geprüft werden ${report.rows.length} Randfälle und Stichproben.`,
+                      `Too many combinations for a complete table. ${report.rows.length} edge cases and samples are checked.`,
+                    )}
                   </p>
                 )}
               </>
@@ -816,25 +924,32 @@ export function Workspace(props: Props) {
               />
             ) : (
               <p className="muted small">
-                Für diese Schaltung gibt es keine vollständige Tabelle (zu viele Eingänge oder sie enthält ein
-                Gedächtnis). Probiere sie mit den Schaltern und dem Takt aus.
+                {t(
+                  'Für diese Schaltung gibt es keine vollständige Tabelle (zu viele Eingänge oder sie enthält ein Gedächtnis). Probiere sie mit den Schaltern und dem Takt aus.',
+                  'There is no complete table for this circuit (too many inputs, or it contains memory). Try it with the switches and the clock.',
+                )}
               </p>
             )}
           </div>
 
           {hasMemory && history.samples.length > 0 && (
             <div className="card">
-              <h3>Zeitverlauf</h3>
+              <h3>{t('Zeitverlauf', 'Timeline')}</h3>
               <Timeline
                 signals={signals}
                 samples={history.samples}
                 format={(v, width) => formatValue(v, width, signed)}
               />
-              <p className="muted small">Von links nach rechts: jede Änderung beim Ausprobieren.</p>
+              <p className="muted small">
+                {t(
+                  'Von links nach rechts: jede Änderung beim Ausprobieren.',
+                  'From left to right: every change while you try things.',
+                )}
+              </p>
             </div>
           )}
 
-          {level && !success && (level.tag === 'Reparatur' || (lastCheck && !lastCheck.report.passed)) && (
+          {level && !success && (level.tag === t('Reparatur', 'Repair') || (lastCheck && !lastCheck.report.passed)) && (
             <DebugGuide
               level={level}
               report={lastCheck?.report}
@@ -890,7 +1005,7 @@ export function Workspace(props: Props) {
               <p key={i}>{p}</p>
             ))}
             <p className="goal-line">
-              <b>Ziel:</b> {level.goal}
+              <b>{t('Ziel', 'Goal')}:</b> {level.goal}
             </p>
             {level.method && methodById(level.method) && <MethodCard method={methodById(level.method)!} />}
             {level.prediction && !props.completed && (
@@ -901,7 +1016,7 @@ export function Workspace(props: Props) {
               />
             )}
             <button className="primary" onClick={() => setIntroOpen(false)}>
-              Los geht's
+              {t("Los geht's", "Let's go")}
             </button>
           </div>
         </div>
@@ -912,76 +1027,101 @@ export function Workspace(props: Props) {
       {success && level && (
         <div className="modal-backdrop">
           <div className="modal success">
-            <h2>Geschafft!</h2>
+            <h2>{t('Geschafft!', 'Solved!')}</h2>
             <p>
-              Deine Schaltung besteht alle {checked?.rows.length} Tests
-              {checked && !checked.exhaustive ? ' (Randfälle und Stichproben)' : ''}.
+              {t(
+                `Deine Schaltung besteht alle ${checked?.rows.length} Tests`,
+                `Your circuit passes all ${checked?.rows.length} tests`,
+              )}
+              {checked && !checked.exhaustive ? t(' (Randfälle und Stichproben)', ' (edge cases and samples)') : ''}.
             </p>
             {checked?.depth !== undefined && (
               <p className="muted">
-                Die längste Kette hat {checked.depth} NAND-Stufen, bis das Ergebnis am Ausgang steht.
+                {t(
+                  `Die längste Kette hat ${checked.depth} NAND-Stufen, bis das Ergebnis am Ausgang steht.`,
+                  `The longest chain has ${checked.depth} NAND stages before the result is at the output.`,
+                )}
               </p>
             )}
             <div className="principle">
-              <span className="badge">Das steckt dahinter</span>
+              <span className="badge">{t('Das steckt dahinter', 'What is behind it')}</span>
               <p>{level.principle}</p>
             </div>
-            {level.tag === 'Reparatur' && level.cause && (
+            {level.tag === t('Reparatur', 'Repair') && level.cause && (
               <div className="principle">
-                <span className="badge">Erklären</span>
-                <p>Was war die Ursache? Sag es erst selbst in einem Satz.</p>
-                {causeShown ? <p>{level.cause}</p> : <button onClick={() => setCauseShown(true)}>Vergleichen</button>}
+                <span className="badge">{t('Erklären', 'Explain')}</span>
+                <p>
+                  {t(
+                    'Was war die Ursache? Sag es erst selbst in einem Satz.',
+                    'What was the cause? Say it yourself in one sentence first.',
+                  )}
+                </p>
+                {causeShown ? (
+                  <p>{level.cause}</p>
+                ) : (
+                  <button onClick={() => setCauseShown(true)}>{t('Vergleichen', 'Compare')}</button>
+                )}
               </div>
             )}
             {level.prediction && <PredictionResult prediction={level.prediction} choice={props.prediction} />}
             {props.assisted && (
               <p className="muted">
-                Diese Aufgabe zählt als gelöst, aber du hast die Musterlösung benutzt. Versuche es später noch einmal
-                allein: Mit „Neu beginnen“ startest du von vorn.
+                {t(
+                  'Diese Aufgabe zählt als gelöst, aber du hast die Musterlösung benutzt. Versuche es später noch einmal allein: Mit „Neu beginnen“ startest du von vorn.',
+                  'This task counts as solved, but you used the sample solution. Try it again on your own later: “Start over” begins from scratch.',
+                )}
               </p>
             )}
             {props.solutionLoaded && !props.assisted && (
               <p className="muted">
-                Das war die Musterlösung. Du hattest die Aufgabe schon selbst gelöst, dabei bleibt es.
+                {t(
+                  'Das war die Musterlösung. Du hattest die Aufgabe schon selbst gelöst, dabei bleibt es.',
+                  'That was the sample solution. You had already solved the task yourself, and that stays.',
+                )}
               </p>
             )}
             {level.unlocks && (
               <div className="new-part">
-                <span className="badge">Neuer Grundbaustein</span>
+                <span className="badge">{t('Neuer Grundbaustein', 'New basic part')}</span>
                 <b>{level.unlocks.name}</b>
                 <span className="muted">{level.unlocks.text}</span>
               </div>
             )}
             {improved && (
               <div className="new-part">
-                <span className="badge">Sparsamer</span>
+                <span className="badge">{t('Sparsamer', 'Thriftier')}</span>
                 <b>{improved.name}</b>
                 <span className="muted">
-                  besteht jetzt aus {countGates(improved.id, lib)} NAND-Gattern. Deine Bausteine, in denen er steckt,
-                  werden mit kleiner.
+                  {t(
+                    `besteht jetzt aus ${countGates(improved.id, lib)} NAND-Gattern. Deine Bausteine, in denen er steckt, werden mit kleiner.`,
+                    `now consists of ${countGates(improved.id, lib)} NAND gates. Your parts that contain it shrink with it.`,
+                  )}
                 </span>
               </div>
             )}
             {level.produces && !(props.solutionLoaded && !props.assisted) && (
               <div className="new-part">
-                <span className="badge">Neuer Baustein</span>
+                <span className="badge">{t('Neuer Baustein', 'New part')}</span>
                 <b>{level.produces.name}</b>
                 <span className="muted">
-                  besteht aus {describeParts(level.produces.id, lib)} und steht dir ab jetzt zur Verfügung.
+                  {t(
+                    `besteht aus ${describeParts(level.produces.id, lib)} und steht dir ab jetzt zur Verfügung.`,
+                    `is made of ${describeParts(level.produces.id, lib)} and is yours to use from now on.`,
+                  )}
                 </span>
               </div>
             )}
             <div className="row">
               <button className="ghost" onClick={() => setSuccess(false)}>
-                Hier bleiben
+                {t('Hier bleiben', 'Stay here')}
               </button>
               {props.nextLevel ? (
                 <button className="primary" onClick={props.onNext}>
-                  Weiter: {props.nextLevel.title} →
+                  {t('Weiter', 'Next')}: {props.nextLevel.title} →
                 </button>
               ) : (
                 <button className="primary" onClick={props.onBack}>
-                  Zur Übersicht
+                  {t('Zur Übersicht', 'To the overview')}
                 </button>
               )}
             </div>

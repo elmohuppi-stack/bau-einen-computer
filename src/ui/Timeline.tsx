@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 export interface Signal {
   name: string;
   width: number;
@@ -19,7 +20,12 @@ export const TIMELINE_LENGTH = 16;
 export function Timeline({ signals, samples, format }: Props) {
   const width = LABEL + TIMELINE_LENGTH * STEP;
   return (
-    <svg className="timeline" viewBox={`0 0 ${width} ${signals.length * ROW}`} role="img" aria-label="Zeitverlauf">
+    <svg
+      className="timeline"
+      viewBox={`0 0 ${width} ${signals.length * ROW}`}
+      role="img"
+      aria-label={t('Zeitverlauf', 'Timeline')}
+    >
       {signals.map((s, row) => {
         const low = row * ROW + 20;
         const high = row * ROW + 6;

@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 interface Row {
   inputs: number[];
   expected: (number | null)[];
@@ -26,15 +27,22 @@ export function SeqTable({ inputs, outputs, rows, showActual, format }: Props) {
       <table className="truth">
         <thead>
           <tr>
-            <th>Schritt</th>
+            <th>{t('Schritt', 'Step')}</th>
             {shown.map((p) => (
               <th key={p.name}>{p.name}</th>
             ))}
-            {clocked && <th>Takt</th>}
+            {clocked && <th>{t('Takt', 'Clock')}</th>}
             {outputs.map((name) => (
-              <th key={name}>{name} Soll</th>
+              <th key={name}>
+                {name} {t('Soll', 'exp.')}
+              </th>
             ))}
-            {showActual && outputs.map((name) => <th key={name}>{name} Ist</th>)}
+            {showActual &&
+              outputs.map((name) => (
+                <th key={name}>
+                  {name} {t('Ist', 'got')}
+                </th>
+              ))}
             {showActual && <th />}
           </tr>
         </thead>

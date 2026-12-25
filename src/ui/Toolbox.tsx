@@ -1,5 +1,6 @@
+import { t } from '../i18n';
 import { useEffect } from 'react';
-import { METHODS, type Method } from '../levels/methods';
+import { methods, type Method } from '../levels/methods';
 
 export function MethodCard({ method, open }: { method: Method; open?: boolean }) {
   return (
@@ -24,15 +25,20 @@ export function Toolbox({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" role="dialog" aria-label="Werkzeugkasten" onClick={(e) => e.stopPropagation()}>
-        <h2>Werkzeugkasten</h2>
-        <p className="muted">So gehst du an Aufgaben heran.</p>
-        {METHODS.map((m) => (
+      <div
+        className="modal"
+        role="dialog"
+        aria-label={t('Werkzeugkasten', 'Toolbox')}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2>{t('Werkzeugkasten', 'Toolbox')}</h2>
+        <p className="muted">{t('So gehst du an Aufgaben heran.', 'How to approach tasks.')}</p>
+        {methods().map((m) => (
           <MethodCard key={m.id} method={m} />
         ))}
         <div className="row">
           <button className="primary" onClick={onClose}>
-            Schließen
+            {t('Schließen', 'Close')}
           </button>
         </div>
       </div>

@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 interface Row {
   inputs: number[];
   expected?: (number | null)[];
@@ -65,8 +66,8 @@ export function TruthGrid({ inputs, outputs, rows, current, onPick, showActual, 
     <div className="truth-grids">
       {outputs.map((name, i) => (
         <div key={name} className="truth-pair">
-          {hasExpected && grid(`${name}: Soll`, i, 'expected')}
-          {hasActual && grid(hasExpected ? `${name}: Ist` : name, i, 'actual')}
+          {hasExpected && grid(`${name}: ${t('Soll', 'expected')}`, i, 'expected')}
+          {hasActual && grid(hasExpected ? `${name}: ${t('Ist', 'actual')}` : name, i, 'actual')}
         </div>
       ))}
     </div>

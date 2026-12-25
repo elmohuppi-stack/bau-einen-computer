@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 /**
  * Kleiner, sicherer Ausdrucksrechner für Sollwerte von Aufgaben, z. B. "(a + b + cin) >> 4".
  * Aufgaben bleiben damit reine Daten (Strings) statt Code. Unterstützt Zahlen (dezimal, 0x.., 0b..),
@@ -41,7 +42,9 @@ export function compileExpr(src: string): ExprFn {
     const m = TOKEN.exec(src);
     if (!m) {
       if (src.slice(pos).trim() === '') break;
-      throw new Error(`Ungültiges Zeichen in „${src}“ bei Position ${pos}`);
+      throw new Error(
+        tr(`Ungültiges Zeichen in „${src}“ bei Position ${pos}`, `Invalid character in “${src}” at position ${pos}`),
+      );
     }
     tokens.push(m[1]);
     pos = TOKEN.lastIndex;
@@ -53,10 +56,11 @@ export function compileExpr(src: string): ExprFn {
 
   const primary = (): ExprFn => {
     const t = next();
-    if (t === undefined) throw new Error(`Ausdruck „${src}“ ist unvollständig`);
+    if (t === undefined)
+      throw new Error(tr(`Ausdruck „${src}“ ist unvollständig`, `Expression “${src}” is incomplete`));
     if (t === '(') {
       const e = ternary();
-      if (next() !== ')') throw new Error(`Fehlende Klammer in „${src}“`);
+      if (next() !== ')') throw new Error(tr(`Fehlende Klammer in „${src}“`, `Missing bracket in “${src}”`));
       return e;
     }
     if (/^(0x|0b|\d)/.test(t)) {
@@ -66,11 +70,12 @@ export function compileExpr(src: string): ExprFn {
     if (/^[A-Za-z_]/.test(t)) {
       return (env) => {
         const v = env[t];
-        if (v === undefined) throw new Error(`Unbekannte Größe „${t}“ in „${src}“`);
+        if (v === undefined)
+          throw new Error(tr(`Unbekannte Größe „${t}“ in „${src}“`, `Unknown quantity “${t}” in “${src}”`));
         return v;
       };
     }
-    throw new Error(`Unerwartetes „${t}“ in „${src}“`);
+    throw new Error(tr(`Unerwartetes „${t}“ in „${src}“`, `Unexpected “${t}” in “${src}”`));
   };
 
   const unary = (): ExprFn => {
@@ -104,13 +109,14 @@ export function compileExpr(src: string): ExprFn {
     if (peek() !== '?') return cond;
     next();
     const a = ternary();
-    if (next() !== ':') throw new Error(`Fehlender „:“ in „${src}“`);
+    if (next() !== ':') throw new Error(tr(`Fehlender „:“ in „${src}“`, `Missing “:” in “${src}”`));
     const b = ternary();
     return (env) => (cond(env) ? a(env) : b(env));
   };
 
   const fn = ternary();
-  if (p < tokens.length) throw new Error(`Unerwartetes „${tokens[p]}“ in „${src}“`);
+  if (p < tokens.length)
+    throw new Error(tr(`Unerwartetes „${tokens[p]}“ in „${src}“`, `Unexpected “${tokens[p]}” in “${src}”`));
   cache.set(src, fn);
   return fn;
 }
