@@ -222,7 +222,7 @@ export function Workspace(props: Props) {
     });
   };
   const hasMemory =
-    level?.chapter === 'seq' || testCompiled.dffs.length > 0 || testCompiled.schedule.some((s) => s.cyclic);
+    level?.spec.type === 'seq' || testCompiled.dffs.length > 0 || testCompiled.schedule.some((s) => s.cyclic);
   // Zustand beim Zeichnen nachführen: nur wenn sich wirklich etwas geändert hat.
   const latest = history.key === signalKey ? history.samples[history.samples.length - 1] : undefined;
   if (hasMemory && signals.length && (!latest || signals.some((s, i) => latest[i] !== sim.values[s.net]))) record();
