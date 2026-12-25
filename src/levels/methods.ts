@@ -100,6 +100,15 @@ export const METHODS: Method[] = [
     ],
   },
   {
+    id: 'trace',
+    title: 'Schritt für Schritt mitschreiben',
+    question: 'Was ist der Zustand vor und nach dem Schritt?',
+    how: [
+      'Ändere immer nur einen Eingang oder gib einen einzelnen Takt.',
+      'Halte fest, was sich geändert hat und was gleich geblieben ist. Der Zeitverlauf hilft dabei.',
+    ],
+  },
+  {
     id: 'tradeoff',
     title: 'Abwägen',
     question: 'Was gewinne ich, was kostet es?',

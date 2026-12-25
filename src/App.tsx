@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { countGates } from './engine/compile';
+import { describeParts } from './engine/compile';
 import type { Circuit, Library } from './engine/types';
 import { startCircuit } from './levels/builder';
 import { CHAPTERS, LEVELS, levelById } from './levels/levels';
@@ -289,7 +289,8 @@ export function App() {
               <ul className="library">
                 {selfBuilt.map((d) => (
                   <li key={d.id}>
-                    <b>{d.name}</b> <span className="muted small">{countGates(d.id, lib)} × NAND</span>
+                    <b>{d.name}</b>{' '}
+                    <span className="muted small">{describeParts(d.id, lib).replace(' NAND-Gattern', ' × NAND')}</span>
                   </li>
                 ))}
               </ul>

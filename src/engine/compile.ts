@@ -449,3 +449,14 @@ export function countGates(type: string, lib: Library): number {
   counts.set(def, n);
   return n;
 }
+
+/** „12 NAND-Gattern und 4 Flip-Flops“: woraus ein Baustein besteht. */
+export function describeParts(type: string, lib: Library): string {
+  const nand = countGates(type, lib);
+  const c: Circuit = { nodes: [{ id: 'x', kind: 'COMP', type, x: 0, y: 0 }], wires: [] };
+  const ff = compile(c, lib, { shortcut: false }).dffs.length;
+  const gates = `${nand} NAND-Gattern`;
+  if (!ff) return gates;
+  const flops = ff === 1 ? '1 Flip-Flop' : `${ff} Flip-Flops`;
+  return nand ? `${gates} und ${flops}` : flops;
+}

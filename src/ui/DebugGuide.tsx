@@ -24,7 +24,9 @@ export function DebugGuide({ level, report, delta, changes, signed = false, onPi
   const secret = level.hideExpected;
   const failed = report?.rows.filter((r) => !r.ok) ?? [];
   const fail = failed[0];
-  const common = report ? commonInFailures(report, level.inputs) : [];
+  const sequence = report?.kind === 'seq';
+  // In einem Ablauf zählt die Vorgeschichte, ein gemeinsamer Eingangswert sagt dort wenig.
+  const common = report && !sequence ? commonInFailures(report, level.inputs) : [];
   const show = (value: number, width: number) => formatValue(value, width, signed);
 
   const live: React.ReactNode[] = [
@@ -32,6 +34,8 @@ export function DebugGuide({ level, report, delta, changes, signed = false, onPi
       'Prüfe die Schaltung, dann findest du hier den ersten Fall.'
     ) : secret ? (
       'Stelle selbst Eingaben ein und vergleiche mit dem geheimen Baustein.'
+    ) : fail && sequence ? (
+      `Spiele den Ablauf nach bis Schritt ${report.rows.indexOf(fail) + 1}${fail.note ? ` („${fail.note}“)` : ''}.`
     ) : fail ? (
       <>
         Zum Beispiel bei {level.inputs.map((p, i) => `${p.name}=${show(fail.inputs[i], p.width)}`).join(', ')}.{' '}

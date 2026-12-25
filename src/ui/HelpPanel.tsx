@@ -89,10 +89,16 @@ export function HelpPanel({
               </>
             )}
             {wrong}.{' '}
-            <button className="link" onClick={() => onPickRow(fail.inputs)}>
-              Schalter so einstellen
-            </button>{' '}
-            und dem Signal Schritt für Schritt folgen – die Signalansicht zeigt dir jeden Wert.
+            {report.kind === 'seq' ? (
+              'Spiele die Schritte bis dorthin nach und sieh in der Signalansicht zu.'
+            ) : (
+              <>
+                <button className="link" onClick={() => onPickRow(fail.inputs)}>
+                  Schalter so einstellen
+                </button>{' '}
+                und dem Signal Schritt für Schritt folgen – die Signalansicht zeigt dir jeden Wert.
+              </>
+            )}
           </li>,
         );
       }
