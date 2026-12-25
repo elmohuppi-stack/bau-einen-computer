@@ -1465,13 +1465,75 @@ export const LEVELS: Level[] = [
   },
   // ---------------------------------------------------------------- Gedächtnis
   {
-    id: 'latch',
+    id: 'selfhold',
     chapter: 'seq',
-    title: 'Eine Schaltung, die sich erinnert',
+    title: 'Einmal an, immer an',
     method: 'trace',
     story: [
       'Bisher hing jeder Ausgang nur davon ab, was gerade an den Eingängen anliegt. Ein Computer muss sich aber etwas merken können.',
-      'Der Trick: Ein Ausgang führt zurück zum Eingang. Tippe s kurz an und wieder aus: q soll an bleiben. Erst r macht q wieder aus.',
+      'Fang klein an: Nimm ein einziges OR. An den einen Eingang kommt s. Den anderen verbindest du mit dem Ausgang desselben Gatters.',
+      'Bevor du s antippst: Was passiert, wenn du s wieder ausschaltest?',
+    ],
+    goal: 'Sobald s einmal 1 war, bleibt q für immer 1.',
+    inputs: bits('s'),
+    outputs: bits('q'),
+    spec: {
+      type: 'seq',
+      steps: [
+        step('noch nichts passiert', {}, { q: 0 }),
+        step('s an', { s: 1 }, { q: 1 }),
+        step('s wieder aus', { s: 0 }, { q: 1 }),
+      ],
+    },
+    palette: ['OR'],
+    hint: 'q = s ODER q. Der Ausgang des OR geht an den Ausgang q und zusätzlich zurück an seinen zweiten Eingang.',
+    principle:
+      'Das OR liest seinen eigenen Ausgang. Ist der einmal 1, hält er sich selbst. Das ist schon Gedächtnis, nur kann man es noch nicht löschen. „Neu beginnen“ entspricht Strom aus.',
+    solution: buildSolution({ inputs: bits('s'), outputs: bits('q') }, (b) => {
+      const or = b.add('OR', 320, 200);
+      b.wire('in:s', 0, or, 0);
+      b.wire(or, 0, or, 1);
+      b.wire(or, 0, 'out:q', 0);
+    }),
+  },
+  {
+    id: 'nextq',
+    chapter: 'seq',
+    title: 'Was kommt als Nächstes?',
+    method: 'cut',
+    story: [
+      'Jetzt soll man das Gemerkte auch löschen können. Das muss man nicht raten: Trenne die Rückleitung auf.',
+      'Der alte Wert von q wird ein ganz normaler Eingang namens „alt“. Die Schaltung beantwortet nur noch eine Frage: Welchen Wert soll q als Nächstes haben?',
+      'r = 1 löscht. Sonst gilt: s = 1 setzt. Wird nichts gedrückt, bleibt es beim alten Wert. Diese Aufgabe hat noch kein Gedächtnis, nur eine Wahrheitstabelle.',
+    ],
+    goal: 'neu = 0, wenn r = 1. Sonst neu = 1, wenn s = 1 oder alt = 1.',
+    inputs: bits('s', 'r', 'alt'),
+    outputs: bits('neu'),
+    spec: { type: 'expr', outputs: { neu: '!r & (s | alt)' } },
+    palette: ['NOT', 'AND', 'OR'],
+    hint: 'Halte r fest: Bei r = 1 ist neu immer 0. Bei r = 0 ist neu = s ODER alt. Beides zusammen: (s ODER alt) UND NICHT r.',
+    principle:
+      'Jede Speicherschaltung besteht aus zwei Teilen: einer gewöhnlichen Schaltung, die aus Eingängen und altem Wert den neuen Wert berechnet, und einer Leitung, die ihn zurückführt. Den ersten Teil kannst du schon bauen.',
+    solution: buildSolution({ inputs: bits('s', 'r', 'alt'), outputs: bits('neu') }, (b) => {
+      const or = b.add('OR', 260, 160);
+      const not = b.add('NOT', 260, 340);
+      const and = b.add('AND', 460, 240);
+      b.wire('in:s', 0, or, 0);
+      b.wire('in:alt', 0, or, 1);
+      b.wire('in:r', 0, not, 0);
+      b.wire(or, 0, and, 0);
+      b.wire(not, 0, and, 1);
+      b.wire(and, 0, 'out:neu', 0);
+    }),
+  },
+  {
+    id: 'latch',
+    chapter: 'seq',
+    title: 'Eine Schaltung, die sich erinnert',
+    method: 'cut',
+    story: [
+      'Baue die Schaltung aus „Was kommt als Nächstes?“ noch einmal. Nur gibt es den Eingang „alt“ jetzt nicht mehr.',
+      'Frag dich: Woher bekommt sie den alten Wert? Schließe die aufgetrennte Leitung wieder.',
       'Probiere deine Schaltung mit den Schaltern aus und sieh dir unten den Zeitverlauf an.',
     ],
     goal: 's setzt q auf 1, r setzt q auf 0. Sind beide 0, bleibt q, wie es war.',
@@ -1494,32 +1556,31 @@ export const LEVELS: Level[] = [
       explain:
         'Genau das ist Gedächtnis: Bei gleichen Eingängen kann der Ausgang verschieden sein, je nach Vorgeschichte.',
     },
-    palette: ['NAND', 'NOT'],
-    hint: 'Nimm zwei NAND-Gatter und führe den Ausgang jedes Gatters zu einem Eingang des anderen. Was muss am zweiten Eingang anliegen, solange niemand etwas drückt?',
+    palette: ['NAND', 'NOT', 'AND', 'OR'],
+    hint: '„alt“ ist nichts anderes als q selbst. Führe den Ausgang des AND zurück an den Eingang des OR, an dem vorher „alt“ hing.',
     principle:
-      'Zwei Gatter, die sich gegenseitig festhalten, haben zwei stabile Zustände. Das heißt Latch und ist die kleinste Speicherzelle. Sind s und r gleichzeitig an, widersprechen sich die Befehle; diesen Fall vermeidet man.',
+      'Diese Zelle mit zwei stabilen Zuständen heißt Latch und ist der kleinste Speicher. Formt man sie mit De Morgan um, bleiben zwei NAND übrig, die sich gegenseitig festhalten.',
     solution: buildSolution(LATCH_IO, (b) => {
-      const ns = b.add('NOT', 190, 130);
-      const nr = b.add('NOT', 190, 360);
-      const top = b.add('NAND', 390, 160);
-      const bottom = b.add('NAND', 390, 320);
-      b.wire('in:s', 0, ns, 0);
-      b.wire('in:r', 0, nr, 0);
-      b.wire(ns, 0, top, 0);
-      b.wire(bottom, 0, top, 1);
-      b.wire(nr, 0, bottom, 0);
-      b.wire(top, 0, bottom, 1);
-      b.wire(top, 0, 'out:q', 0);
+      const or = b.add('OR', 260, 160);
+      const not = b.add('NOT', 260, 340);
+      const and = b.add('AND', 460, 240);
+      b.wire('in:s', 0, or, 0);
+      b.wire(and, 0, or, 1);
+      b.wire('in:r', 0, not, 0);
+      b.wire(or, 0, and, 0);
+      b.wire(not, 0, and, 1);
+      b.wire(and, 0, 'out:q', 0);
     }),
   },
   {
     id: 'dlatch',
     chapter: 'seq',
     title: 'Merken auf Befehl',
-    method: 'hold',
+    method: 'cut',
     story: [
       'Mit s und r braucht man zwei Befehle. Praktischer ist: ein Draht d für den Wert und ein Draht en, der sagt, ob er übernommen wird.',
-      'Solange en = 1 ist, folgt q dem Eingang d. Sobald en = 0 ist, behält q den letzten Wert, egal was d macht.',
+      'Geh wieder genauso vor und stell dir die Rückleitung aufgetrennt vor: Welchen Wert soll q als Nächstes haben, wenn en = 1 ist? Und welchen, wenn en = 0 ist?',
+      'Hast du die Antwort, such den Baustein, der genau das tut. Dann schließe die Leitung.',
     ],
     goal: 'en = 1: q = d. en = 0: q bleibt, wie es war.',
     inputs: bits('d', 'en'),
@@ -1538,24 +1599,16 @@ export const LEVELS: Level[] = [
         step('d an, q merkt sich 0', { d: 1 }, { q: 0 }),
       ],
     },
-    palette: ['NAND', 'NOT', 'AND'],
-    hint: 'Du hast schon eine Zelle mit „setzen“ und „löschen“. Wann soll gesetzt werden, wann gelöscht? Drücke beides mit d und en aus.',
+    palette: ['NAND', 'NOT', 'AND', 'OR', 'MUX'],
+    hint: 'en = 1: neu = d. en = 0: neu = alt. Etwas, das zwischen zwei Werten wählt, ist eine Weiche (MUX).',
     principle:
-      'Setzen, wenn en UND d. Löschen, wenn en UND NICHT d. So entsteht aus dem Latch ein D-Latch: ein Datenbit und eine Freigabe.',
+      'Halten heißt: sich selbst wieder wählen. Eine Weiche, deren Ausgang an einen ihrer Eingänge zurückführt, ist ein D-Latch: ein Datenbit und eine Freigabe.',
     solution: buildSolution({ inputs: bits('d', 'en'), outputs: bits('q') }, (b) => {
-      const a = b.add('NAND', 250, 160);
-      const c = b.add('NAND', 250, 340);
-      const q = b.add('NAND', 440, 160);
-      const nq = b.add('NAND', 440, 320);
-      b.wire('in:d', 0, a, 0);
-      b.wire('in:en', 0, a, 1);
-      b.wire(a, 0, c, 0);
-      b.wire('in:en', 0, c, 1);
-      b.wire(a, 0, q, 0);
-      b.wire(nq, 0, q, 1);
-      b.wire(c, 0, nq, 0);
-      b.wire(q, 0, nq, 1);
-      b.wire(q, 0, 'out:q', 0);
+      const mux = b.add('MUX', 320, 220);
+      b.wire('in:en', 0, mux, 0);
+      b.wire(mux, 0, mux, 1);
+      b.wire('in:d', 0, mux, 2);
+      b.wire(mux, 0, 'out:q', 0);
     }),
   },
   {

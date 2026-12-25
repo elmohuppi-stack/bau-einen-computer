@@ -99,7 +99,7 @@ Logic Factory will nicht in jedem Punkt besser sein, sondern eine Lücke füllen
 - Busse 1–16 Bit; LUT nur kombinatorisch bis 12 Eingangsbits; keine Gatterlaufzeiten, kein Tri-State.
 - Vollständige Prüfung nur bis 10 Eingangsbits; darüber Stichproben und strukturierte Randfälle.
 - DFF nur mit steigender Flanke, 1 Bit, kein Reset/Enable; kein Zyklus-/Snapshot-Modell.
-- Kein RAM/CPU/Assembler/Compiler; 43 Level, 18 produzierte Bausteine, 6 aktive + 5 geplante Kapitel.
+- Kein RAM/CPU/Assembler/Compiler; 45 Level, 18 produzierte Bausteine, 6 aktive + 5 geplante Kapitel.
 - Keine Cloud, kein Multiplayer, keine serverseitigen Analytics oder Noten.
 
 Die ausführliche Fassung mit Phasenbezug steht in `plan.md` §0.6.

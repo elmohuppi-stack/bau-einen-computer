@@ -109,6 +109,17 @@ export const METHODS: Method[] = [
     ],
   },
   {
+    id: 'cut',
+    title: 'Rückleitung auftrennen',
+    question: 'Welchen Wert soll der Ausgang als Nächstes haben?',
+    how: [
+      '1. Trenne die Rückleitung in Gedanken auf. Der alte Ausgang wird ein weiterer Eingang: „alt“.',
+      '2. Schreib auf, was der neue Wert in jedem Fall sein soll. „Bleibt, wie es war“ heißt: neu = alt.',
+      '3. Baue diese Tabelle wie jede andere Schaltung, noch ohne Rückkopplung.',
+      '4. Verbinde den neuen Wert mit „alt“ und probiere im Zeitverlauf aus, ob er sich hält.',
+    ],
+  },
+  {
     id: 'tradeoff',
     title: 'Abwägen',
     question: 'Was gewinne ich, was kostet es?',

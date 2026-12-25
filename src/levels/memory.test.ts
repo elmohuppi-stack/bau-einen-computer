@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { compile, describeParts, pinKey } from '../engine/compile';
 import { Simulation } from '../engine/simulate';
-import { cloneCircuit } from '../engine/types';
+import { bits as pins, cloneCircuit } from '../engine/types';
+import { buildSolution } from './builder';
 import { runLevel } from './check';
 import { LEVELS } from './levels';
 import { withLoans } from './loan';
@@ -11,7 +12,20 @@ const at = (values: Record<string, number>) => new Map(Object.entries(values));
 
 describe('Gedächtnis', () => {
   const lib = withLoans();
-  const latch = byId('latch').solution;
+  // Zwei gekreuzte NAND: schwingen ohne die Sonderbehandlung beim Einschalten.
+  const latch = buildSolution({ inputs: pins('s', 'r'), outputs: pins('q') }, (b) => {
+    const ns = b.add('NOT', 190, 130);
+    const nr = b.add('NOT', 190, 360);
+    const top = b.add('NAND', 390, 160);
+    const bottom = b.add('NAND', 390, 320);
+    b.wire('in:s', 0, ns, 0);
+    b.wire('in:r', 0, nr, 0);
+    b.wire(ns, 0, top, 0);
+    b.wire(bottom, 0, top, 1);
+    b.wire(nr, 0, bottom, 0);
+    b.wire(top, 0, bottom, 1);
+    b.wire(top, 0, 'out:q', 0);
+  });
   const q = pinKey('', 'out_q', 'i', 0);
 
   it('ein ruhendes Latch kommt beim Einschalten zur Ruhe', () => {
@@ -53,7 +67,7 @@ describe('Gedächtnis', () => {
   it('jede Aufgabe des Kapitels lehnt eine leere Schaltung ab und nimmt die Lösung an', () => {
     for (const l of LEVELS.filter((x) => x.chapter === 'seq')) {
       const report = runLevel(l.solution, lib, l);
-      expect(report.kind, l.id).toBe('seq');
+      expect(report.kind, l.id).toBe(l.spec.type === 'seq' ? 'seq' : 'comb');
       expect(report.passed, l.id).toBe(true);
       expect(runLevel({ ...l.solution, wires: [] }, lib, l).passed, l.id).toBe(false);
     }
