@@ -14,7 +14,7 @@ import {
 } from '../engine/types';
 import { truthTable } from '../engine/validate';
 import { inId, startCircuit } from '../levels/builder';
-import { nandCountOf, runLevel, type LevelReport } from '../levels/check';
+import { nandCountOf, nandDepthOf, runLevel, type LevelReport } from '../levels/check';
 import type { Level } from '../levels/levels';
 import { compareRuns, countChanges } from '../levels/debug';
 import { levelTitleFor } from '../levels/loan';
@@ -276,6 +276,16 @@ export function Workspace(props: Props) {
     if (level?.maxNand === undefined) return 0;
     try {
       return nandCountOf(circuit, lib);
+    } catch {
+      return 0;
+    }
+  }, [structure, lib, level]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Tiefe in NAND-Stufen, nur wenn die Aufgabe sie zeigt. */
+  const depthNow = useMemo(() => {
+    if (level?.maxDepth === undefined && !level?.showDepth) return 0;
+    try {
+      return nandDepthOf(circuit, lib);
     } catch {
       return 0;
     }
@@ -645,6 +655,11 @@ export function Workspace(props: Props) {
                   NAND-Gatter: {nandNow} von höchstens {level.maxNand}
                 </p>
               )}
+              {level.maxDepth !== undefined && (
+                <p className={`small ${depthNow > level.maxDepth ? 'fail' : 'muted'}`}>
+                  NAND-Stufen bis zum Ausgang: {depthNow} von höchstens {level.maxDepth}
+                </p>
+              )}
               <button className="primary wide" onClick={check}>
                 Schaltung prüfen
               </button>
@@ -821,6 +836,11 @@ export function Workspace(props: Props) {
               Deine Schaltung besteht alle {checked?.rows.length} Tests
               {checked && !checked.exhaustive ? ' (Randfälle und Stichproben)' : ''}.
             </p>
+            {checked?.depth !== undefined && (
+              <p className="muted">
+                Die längste Kette hat {checked.depth} NAND-Stufen, bis das Ergebnis am Ausgang steht.
+              </p>
+            )}
             <div className="principle">
               <span className="badge">Das steckt dahinter</span>
               <p>{level.principle}</p>

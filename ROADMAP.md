@@ -87,7 +87,7 @@ Die Reparaturaufgaben sind der Übungsplatz. Sie sollen diese Schritte nacheinan
 | Haltepunkt: Test mit Jugendlichen | Wir wissen, wo es wirklich hakt | offen, früh einschieben |
 | 2a. Fehlersuche | Jedes Kapitel hat etwas zum Reparieren | gebaut |
 | 2b. Denkwerkzeuge | Tafeln vergleichen, aus Tabellen bauen, gezielt debuggen | gebaut |
-| 2c. Größe und Tempo | Schaltungen vergleichen, Tiefgang Addierer | als Nächstes |
+| 2c. Größe und Tempo | Schaltungen vergleichen, Tiefgang Addierer | gebaut (Tiefe; Übertrag voraus) |
 | 2d. Transistoren | Sehen, woraus ein Gatter wirklich besteht | offen |
 | 3. Gedächtnis | Die Schaltung merkt sich etwas (Kapitel 6) | offen |
 | 4. Speicher | Viele Werte, über Adressen angesprochen (Kapitel 7) | offen |

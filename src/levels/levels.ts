@@ -48,6 +48,10 @@ export interface Level {
   start?: Circuit;
   /** Höchstzahl an NAND-Gattern (Optimierungsaufgaben). */
   maxNand?: number;
+  /** Höchstzahl an NAND-Stufen bis zum Ausgang (Tiefe). */
+  maxDepth?: number;
+  /** Tiefe nach dem Bestehen anzeigen, auch ohne Grenze. */
+  showDepth?: boolean;
   /** Höchstzahl einzelner Bausteine auf der obersten Ebene. */
   maxParts?: Record<string, number>;
   /** Zahlen zu Beginn mit Vorzeichen anzeigen (Zweierkomplement). */
@@ -1170,6 +1174,75 @@ export const LEVELS: Level[] = [
       b.wire('in:a', 0, add, 0);
       b.wire(neg, 0, add, 1);
       b.wire(add, 0, 'out:d', 0);
+    }),
+  },
+  {
+    id: 'lookahead4',
+    chapter: 'arith',
+    title: 'Übertrag voraus',
+    tag: 'Tiefgang',
+    method: 'tradeoff',
+    optional: true,
+    story: [
+      'Dein 4-Bit-Addierer rechnet Stelle für Stelle: Jeder Übertrag wartet auf den vorigen. Bei 4 Bit ist das noch schnell, bei 16 Bit nicht mehr.',
+      'Ein Trick: Fasse Stellen zu Gruppen zusammen. Eine Gruppe erzeugt selbst einen Übertrag (G), oder sie gibt einen weiter, den sie von unten bekommt (P). Dann rechnen die Gruppen gleichzeitig.',
+      'Baue dasselbe Ergebnis wie beim 4-Bit-Addierer, aber mit höchstens der angegebenen Anzahl NAND-Stufen. Die Tiefe misst das Spiel für dich.',
+    ],
+    goal: 'Berechne s = a + b + cin und cout wie beim 4-Bit-Addierer, mit höchstens 18 NAND-Stufen bis zum Ausgang.',
+    ...ADD4_IO,
+    spec: { type: 'expr', outputs: { s: 'a + b + cin', cout: '(a + b + cin) >> 4' } },
+    maxDepth: 18,
+    palette: ['AND', 'OR', 'XOR', 'SPLIT:4:1', 'MERGE:4:1'],
+    hint: 'Für den Übertrag reicht pro Stelle t = a ODER b (weitergeben) und g = a AND b (erzeugen). Der Übertrag nach zwei Stellen ist g1 ODER (t1 UND g0). Fasse zwei Stellen zu einer Gruppe zusammen und rechne danach mit der Gruppe weiter.',
+    principle:
+      'Der Übertrag muss nicht Stelle für Stelle warten. Gruppen sagen vorab, ob sie einen Übertrag erzeugen (G) oder weitergeben (T). So wird die längste Kette kürzer, dafür steigt die Zahl der Gatter. Das ist der typische Tausch in der Technik: Tempo gegen Größe. Der Ripple-Addierer hat 22 Stufen, diese Fassung 18.',
+    solution: buildSolution({ ...ADD4_IO }, (b) => {
+      const gate = (type: string, col: number, row: number, x: [string, number], y: [string, number]): string => {
+        const id = b.add(type, 140 + col * 120, 30 + row * 58);
+        b.wire(x[0], x[1], id, 0);
+        b.wire(y[0], y[1], id, 1);
+        return id;
+      };
+      const pn = (id: string): [string, number] => [id, 0];
+      const cin: [string, number] = ['in:cin', 0];
+      const sa = b.add('SPLIT:4:1', 140, 30);
+      const sb = b.add('SPLIT:4:1', 140, 330);
+      b.wire('in:a', 0, sa, 0);
+      b.wire('in:b', 0, sb, 0);
+      const A = [0, 1, 2, 3].map((i): [string, number] => [sa, i]);
+      const B = [0, 1, 2, 3].map((i): [string, number] => [sb, i]);
+      // p: Summe (a XOR b). t und g: für den Übertrag (t = a ODER b ist dafür schneller).
+      const P = [0, 1, 2, 3].map((i) => gate('XOR', 1, i, A[i], B[i]));
+      const T = [0, 1, 2, 3].map((i) => gate('OR', 1, 4 + i, A[i], B[i]));
+      const G = [0, 1, 2, 3].map((i) => gate('AND', 1, 8 + i, A[i], B[i]));
+      const tg0 = gate('AND', 2, 0, pn(T[1]), pn(G[0]));
+      const G10 = gate('OR', 3, 0, pn(G[1]), pn(tg0));
+      const T10 = gate('AND', 2, 1, pn(T[1]), pn(T[0]));
+      const t0cin = gate('AND', 2, 2, pn(T[0]), cin);
+      const c1 = gate('OR', 3, 1, pn(G[0]), pn(t0cin));
+      const T10cin = gate('AND', 3, 2, pn(T10), cin);
+      const c2 = gate('OR', 4, 0, pn(G10), pn(T10cin));
+      const t3g2 = gate('AND', 2, 3, pn(T[3]), pn(G[2]));
+      const G32 = gate('OR', 3, 3, pn(G[3]), pn(t3g2));
+      const T32 = gate('AND', 2, 4, pn(T[3]), pn(T[2]));
+      const t2G10 = gate('AND', 4, 5, pn(T[2]), pn(G10));
+      const G210 = gate('OR', 5, 5, pn(G[2]), pn(t2G10));
+      const T210 = gate('AND', 3, 6, pn(T[2]), pn(T10));
+      const T210cin = gate('AND', 4, 6, pn(T210), cin);
+      const c3 = gate('OR', 6, 6, pn(G210), pn(T210cin));
+      const T32G10 = gate('AND', 4, 7, pn(T32), pn(G10));
+      const G3210 = gate('OR', 5, 7, pn(G32), pn(T32G10));
+      const T3210 = gate('AND', 3, 8, pn(T32), pn(T10));
+      const T3210cin = gate('AND', 4, 8, pn(T3210), cin);
+      const c4 = gate('OR', 6, 8, pn(G3210), pn(T3210cin));
+      const s0 = gate('XOR', 2, 10, pn(P[0]), cin);
+      const s1 = gate('XOR', 4, 10, pn(P[1]), pn(c1));
+      const s2 = gate('XOR', 5, 10, pn(P[2]), pn(c2));
+      const s3 = gate('XOR', 7, 10, pn(P[3]), pn(c3));
+      const m = b.add('MERGE:4:1', 1100, 200);
+      [s0, s1, s2, s3].forEach((x, i) => b.wire(x, 0, m, i));
+      b.wire(m, 0, 'out:s', 0);
+      b.wire(c4, 0, 'out:cout', 0);
     }),
   },
   {
