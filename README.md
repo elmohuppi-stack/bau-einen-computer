@@ -46,7 +46,7 @@ Side-by-Side-Weg für Tools, die TS 7 noch nicht unterstützen.
 - **Kein Speicher-/CPU-Modell:** Register/RAM/ROM, CPU, Assembler und Compiler sind noch nicht implementiert; die Kapitel sind als „in Vorbereitung“ markiert.
 - **Main Thread:** Kompilieren, LUT-Aufbau und Prüfen laufen im Browser-Hauptthread; ein Worker ist geplant.
 - **Persistenz:** Save v3 als ein Blob in IndexedDB plus `localStorage`-Notfallkopie; kein Multi-Tab-Konfliktmanagement, kein Cloud-Sync, Import ohne Größenlimit.
-- **Umfang:** 27 Level, 16 produzierte Bausteine, 3 optionale Aufgaben, 5 aktive und 6 geplante Kapitel.
+- **Umfang:** 32 Level, 16 produzierte Bausteine, 2 optionale Aufgaben, 5 aktive und 6 geplante Kapitel.
 - **Browser:** moderne Browser (ES2022, Pointer Events, SVG, IndexedDB, `ResizeObserver`); kein IE/Altbrowser.
 
 Einziger kombinatorischer Grundbaustein ist **NAND**. Jede Aufgabe mit eigenem Baustein (`produces`, z. B. NOT, AND, OR, XOR,

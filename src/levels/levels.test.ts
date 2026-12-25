@@ -37,6 +37,30 @@ describe('Lernpfad', () => {
     expect(runLevel(lv.solution, lib, lv).passed).toBe(true);
   });
 
+  it('jede Reparaturaufgabe ist kaputt, lösbar und in jedem Kapitel vorhanden', () => {
+    const repairs = LEVELS.filter((l) => l.tag === 'Reparatur');
+    expect(new Set(repairs.map((l) => l.chapter))).toEqual(new Set(['signals', 'gates', 'binary', 'arith', 'alu']));
+    const lib = withLoans();
+    for (const l of repairs) {
+      const broken = runLevel(l.start!, lib, l);
+      expect(broken.passed, l.id).toBe(false);
+      // Kaputt heißt: falsches Verhalten, nicht eine Fehlermeldung des Compilers.
+      expect(broken.problems, l.id).toEqual([]);
+      expect(runLevel(l.solution, lib, l).passed, l.id).toBe(true);
+      for (const n of l.start!.nodes) if (n.kind === 'COMP') expect(l.palette, l.id).toContain(n.type);
+    }
+  });
+
+  it('eine selbst gemachte Reparatur gilt nie als geladene Musterlösung', () => {
+    for (const l of LEVELS.filter((x) => x.tag === 'Reparatur' && x.id !== 'repair-add4')) {
+      const ids = new Set(l.solution.wires.map((w) => w.id));
+      expect(
+        l.start!.wires.filter((w) => ids.has(w.id)),
+        l.id,
+      ).toEqual([]);
+    }
+  });
+
   it('Optimierungsaufgabe: das 6-NAND-XOR ist zu groß, 4 NAND genügen', () => {
     const lv = LEVELS.find((l) => l.id === 'xor4')!;
     const lib = libraryUpTo('xor4');

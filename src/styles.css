@@ -968,3 +968,12 @@ button.pressed {
 .table-card.covered {
   visibility: hidden;
 }
+
+/* Lange Bausteinnamen umbrechen, statt aus der Leiste zu laufen. */
+.part {
+  flex-wrap: wrap;
+}
+.part-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

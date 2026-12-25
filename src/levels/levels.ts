@@ -111,6 +111,124 @@ function add4Circuit(flawed: boolean): Circuit {
   });
 }
 
+/**
+ * Startschaltung einer Reparaturaufgabe. Die Leitungen bekommen eigene IDs: Sonst sähe eine Reparatur, die nur etwas
+ * entfernt, wie die geladene Musterlösung aus.
+ */
+function brokenCircuit(circuit: Circuit): Circuit {
+  return { ...circuit, wires: circuit.wires.map((w) => ({ ...w, id: `start-${w.id}` })) };
+}
+
+/** „a an und b aus“ aus Schließer und Öffner. Mit flawed=true sind die beiden Spulenleitungen vertauscht. */
+function cellarCircuit(flawed: boolean): Circuit {
+  return buildSolution(ioLamp2, (b) => {
+    const v = b.add('VCC', 130, 100);
+    const r1 = b.add('RELAY', 290, 120);
+    const r2 = b.add('RELAY_NC', 470, 120);
+    b.wire(v, 0, r1, 0);
+    b.wire(flawed ? 'in:b' : 'in:a', 0, r1, 1);
+    b.wire(r1, 0, r2, 0);
+    b.wire(flawed ? 'in:a' : 'in:b', 0, r2, 1);
+    b.wire(r2, 0, 'out:L', 0);
+  });
+}
+
+/** Zwei Klingelknöpfe parallel. Mit flawed=true bekommt das zweite Relais keinen Strom. */
+function bellCircuit(flawed: boolean): Circuit {
+  return buildSolution(ioLamp2, (b) => {
+    const v = b.add('VCC', 130, 230);
+    const r1 = b.add('RELAY', 300, 150);
+    const r2 = b.add('RELAY', 300, 310);
+    const j = b.add('JOIN', 480, 230);
+    b.wire(v, 0, r1, 0);
+    if (!flawed) b.wire(v, 0, r2, 0);
+    b.wire('in:a', 0, r1, 1);
+    b.wire('in:b', 0, r2, 1);
+    b.wire(r1, 0, j, 0);
+    b.wire(r2, 0, j, 1);
+    b.wire(j, 0, 'out:L', 0);
+  });
+}
+
+const VOTE_IO = { inputs: bits('a', 'b', 'c'), outputs: bits('out') };
+
+/** Mehrheit aus drei Stimmen. Mit flawed=true steht an einer Stelle OR statt AND. */
+function voteCircuit(flawed: boolean): Circuit {
+  return buildSolution(VOTE_IO, (b) => {
+    const ab = b.add('AND', 250, 90);
+    const ac = b.add(flawed ? 'OR' : 'AND', 250, 220);
+    const bc = b.add('AND', 250, 350);
+    const o1 = b.add('OR', 400, 150);
+    const o2 = b.add('OR', 540, 250);
+    [
+      [ab, 'in:a', 'in:b'],
+      [ac, 'in:a', 'in:c'],
+      [bc, 'in:b', 'in:c'],
+    ].forEach(([gate, x, y]) => {
+      b.wire(x, 0, gate, 0);
+      b.wire(y, 0, gate, 1);
+    });
+    b.wire(ab, 0, o1, 0);
+    b.wire(ac, 0, o1, 1);
+    b.wire(o1, 0, o2, 0);
+    b.wire(bc, 0, o2, 1);
+    b.wire(o2, 0, 'out:out', 0);
+  });
+}
+
+const LOCK_IO = { inputs: [bus('n', 4)], outputs: bits('auf') };
+
+/** Schloss für die 6 (0110). Mit flawed=true hängt ein NOT am falschen Bit, und es öffnet bei 5. */
+function lock6Circuit(flawed: boolean): Circuit {
+  return buildSolution(LOCK_IO, (b) => {
+    const sp = b.add('SPLIT:4:1', 130, 200);
+    const nLow = b.add('NOT', 290, 90);
+    const nHigh = b.add('NOT', 290, 350);
+    const a1 = b.add('AND', 430, 130);
+    const a2 = b.add('AND', 430, 290);
+    const a3 = b.add('AND', 560, 210);
+    const [inverted, direct] = flawed ? [1, 0] : [0, 1];
+    b.wire('in:n', 0, sp, 0);
+    b.wire(sp, inverted, nLow, 0);
+    b.wire(nLow, 0, a1, 0);
+    b.wire(sp, direct, a1, 1);
+    b.wire(sp, 2, a2, 0);
+    b.wire(sp, 3, nHigh, 0);
+    b.wire(nHigh, 0, a2, 1);
+    b.wire(a1, 0, a3, 0);
+    b.wire(a2, 0, a3, 1);
+    b.wire(a3, 0, 'out:auf', 0);
+  });
+}
+
+const ALU_IO = { inputs: [bus('x', 4), bus('y', 4), bus('op', 2)], outputs: [bus('out', 4), ...bits('zr')] };
+const ALU_RESULT = '(op == 0 ? (x + y) & 15 : (op == 1 ? (x - y) & 15 : (op == 2 ? (x & y) : (x | y))))';
+const ALU_SPEC: Spec = { type: 'expr', outputs: { out: ALU_RESULT, zr: `${ALU_RESULT} == 0` } };
+
+/** Die ALU. Mit flawed=true: falsches Steuerbit an der Logik und Null-Erkennung vor der Weiche. */
+function alu4Circuit(flawed: boolean): Circuit {
+  return buildSolution(ALU_IO, (b) => {
+    const sp = b.add('SPLIT:2:1', 210, 390);
+    const ar = b.add('ADDSUB4', 300, 60);
+    const lg = b.add('LOGIC4', 300, 240);
+    const mux = b.add('MUX4', 480, 160);
+    const z = b.add('ZERO4', 530, 380);
+    b.wire('in:op', 0, sp, 0);
+    b.wire('in:x', 0, ar, 0);
+    b.wire('in:y', 0, ar, 1);
+    b.wire(sp, 0, ar, 2);
+    b.wire('in:x', 0, lg, 0);
+    b.wire('in:y', 0, lg, 1);
+    b.wire(sp, flawed ? 1 : 0, lg, 2);
+    b.wire(sp, 1, mux, 0);
+    b.wire(ar, 0, mux, 1);
+    b.wire(lg, 0, mux, 2);
+    b.wire(mux, 0, 'out:out', 0);
+    b.wire(flawed ? ar : mux, 0, z, 0);
+    b.wire(z, 0, 'out:zr', 0);
+  });
+}
+
 export const LEVELS: Level[] = [
   // ---------------------------------------------------------------- Schalter und Strom
   {
@@ -249,6 +367,45 @@ export const LEVELS: Level[] = [
       b.wire(r2, 0, j, 1);
       b.wire(j, 0, 'out:out', 0);
     }),
+  },
+  {
+    id: 'repair-cellar',
+    chapter: 'signals',
+    title: 'Das Kellerlicht',
+    tag: 'Reparatur',
+    story: [
+      'Im Keller soll die Lampe nur brennen, wenn der Lichtschalter a an und die Kellertür b zu ist, also b = 0.',
+      'Jemand hat die Schaltung verdrahtet, aber sie brennt in der falschen Situation. Die Bauteile stimmen.',
+      'Probiere alle vier Stellungen aus, bevor du etwas änderst. Schreibe auf, wann die Lampe brennt und wann sie brennen sollte.',
+    ],
+    goal: 'L soll genau dann leuchten, wenn a = 1 und b = 0 ist.',
+    ...ioLamp2,
+    spec: { type: 'expr', outputs: { L: 'a & ~b' } },
+    start: brokenCircuit(cellarCircuit(true)),
+    palette: ['VCC', 'RELAY', 'RELAY_NC'],
+    hint: 'Welche Spule soll den Strom durchlassen, wenn sie Strom bekommt, und welche, wenn sie keinen bekommt? Verfolge von jedem Schalter aus, bei welchem Relais seine Leitung ankommt.',
+    principle:
+      'Fehlersuche beginnt mit Beobachten: Vergleiche Fall für Fall, was passiert und was passieren soll. Sind die Bauteile richtig und das Verhalten spiegelverkehrt, sind oft zwei Leitungen vertauscht.',
+    solution: cellarCircuit(false),
+  },
+  {
+    id: 'repair-bell',
+    chapter: 'signals',
+    title: 'Die stumme Klingel',
+    tag: 'Reparatur',
+    story: [
+      'Ein Haus hat zwei Klingelknöpfe: a vorne und b hinten. Jeder soll die Klingel L auslösen.',
+      'Vorne klingelt es, hinten bleibt alles still. Finde die Stelle, an der das Signal hängen bleibt. Die Signalansicht oben hilft dir dabei.',
+    ],
+    goal: 'L soll leuchten, wenn a oder b (oder beide) gedrückt sind.',
+    ...ioLamp2,
+    spec: { type: 'expr', outputs: { L: 'a | b' } },
+    start: brokenCircuit(bellCircuit(true)),
+    palette: ['VCC', 'RELAY', 'JOIN'],
+    hint: 'Drücke nur b und folge dem Weg rückwärts von der Lampe aus. Bei welchem Bauteil kommt nichts an, obwohl etwas ankommen müsste?',
+    principle:
+      'Einen Fehler findet man, indem man dem Signal folgt, bis es nicht mehr stimmt. Ein offener Eingang ist immer 0: Die Spule schaltet zwar, aber ohne Strom gibt es nichts durchzulassen.',
+    solution: bellCircuit(false),
   },
 
   // ---------------------------------------------------------------- Logikgatter
@@ -443,6 +600,25 @@ export const LEVELS: Level[] = [
       b.wire(o, 0, 'out:out', 0);
     }),
   },
+  {
+    id: 'repair-vote',
+    chapter: 'gates',
+    title: 'Die schiefe Abstimmung',
+    tag: 'Reparatur',
+    story: [
+      'Drei Personen stimmen ab: a, b und c. Die Lampe soll leuchten, wenn mindestens zwei von ihnen dafür sind.',
+      'Die Schaltung fragt jedes Paar einzeln ab. Trotzdem reicht manchmal eine einzige Stimme. Irgendwo sitzt das falsche Gatter.',
+    ],
+    goal: 'out = 1 genau dann, wenn mindestens zwei der drei Eingänge 1 sind.',
+    ...VOTE_IO,
+    spec: { type: 'expr', outputs: { out: '(a & b) | (a & c) | (b & c)' } },
+    start: brokenCircuit(voteCircuit(true)),
+    palette: ['AND', 'OR'],
+    hint: 'Bei welchen einzelnen Stimmen leuchtet die Lampe zu Unrecht? Welche Paare fragen diese Person ab? Vergleiche die Ausgänge der drei ersten Gatter.',
+    principle:
+      'Grenze den Fehler mit gezielten Eingaben ein: Immer nur ein Eingang auf 1 zeigt, welcher Zweig zu früh meldet. Dann prüft man die Zwischenergebnisse, nicht nur den Ausgang.',
+    solution: voteCircuit(false),
+  },
 
   // ---------------------------------------------------------------- Binärzahlen
   {
@@ -525,6 +701,25 @@ export const LEVELS: Level[] = [
       b.wire(a2, 0, a3, 1);
       b.wire(a3, 0, 'out:auf', 0);
     }),
+  },
+  {
+    id: 'repair-lock',
+    chapter: 'binary',
+    title: 'Das verstellte Schloss',
+    tag: 'Reparatur',
+    story: [
+      'Dieses Schloss soll sich nur bei der 6 öffnen. Es öffnet sich aber bei einer anderen Zahl.',
+      'Finde zuerst heraus, bei welcher. Schreibe dann beide Zahlen binär untereinander: In welchen Stellen unterscheiden sie sich?',
+    ],
+    goal: 'auf soll nur dann 1 sein, wenn n = 6 ist.',
+    ...LOCK_IO,
+    spec: { type: 'expr', outputs: { auf: 'n == 6' } },
+    start: brokenCircuit(lock6Circuit(true)),
+    palette: ['SPLIT:4:1', 'NOT', 'AND'],
+    hint: 'Jedes Bit wird entweder direkt oder umgekehrt geprüft. Welche Stellen müssen bei der 6 eine 1 sein, und welche eine 0?',
+    principle:
+      'Wenn eine Schaltung bei der falschen Eingabe anspricht, verrät genau diese Eingabe den Fehler: Die Bits, in denen sie sich von der richtigen unterscheidet, sind falsch verdrahtet.',
+    solution: lock6Circuit(false),
   },
 
   // ---------------------------------------------------------------- Arithmetik
@@ -629,11 +824,9 @@ export const LEVELS: Level[] = [
     chapter: 'arith',
     title: 'Der Addierer rechnet falsch',
     tag: 'Reparatur',
-    optional: true,
     story: [
       'Jemand hat einen 4-Bit-Addierer verdrahtet, aber er rechnet manchmal falsch. Kleine Zahlen gehen, bei anderen kommt Unsinn heraus.',
       'Fehlersuche ist eine der wichtigsten Fähigkeiten beim Bauen von Computern. Finde heraus, bei welchen Zahlen es schiefgeht, und überlege, welche Stelle des Addierers dafür zuständig ist. Es sind zwei Fehler.',
-      'Das ist eine Zusatzaufgabe. Du kannst sie überspringen und später zurückkommen.',
     ],
     goal: 'Repariere den Addierer, sodass er s = a + b + cin richtig berechnet. Du musst nur Leitungen ändern.',
     ...ADD4_IO,
@@ -978,15 +1171,8 @@ export const LEVELS: Level[] = [
       'Schreibe die vier Befehle binär auf: 00, 01, 10, 11. Welches Bit unterscheidet + von − und UND von ODER? Welches unterscheidet Rechnen von Logik?',
     ],
     goal: 'out soll das Ergebnis der Operation op sein (0: +, 1: −, 2: UND, 3: ODER), zr = 1, wenn out = 0.',
-    inputs: [bus('x', 4), bus('y', 4), bus('op', 2)],
-    outputs: [bus('out', 4), ...bits('zr')],
-    spec: {
-      type: 'expr',
-      outputs: {
-        out: '(op == 0 ? (x + y) & 15 : (op == 1 ? (x - y) & 15 : (op == 2 ? (x & y) : (x | y))))',
-        zr: '(op == 0 ? (x + y) & 15 : (op == 1 ? (x - y) & 15 : (op == 2 ? (x & y) : (x | y)))) == 0',
-      },
-    },
+    ...ALU_IO,
+    spec: ALU_SPEC,
     palette: ['ADDSUB4', 'LOGIC4', 'MUX4', 'ZERO4', 'SPLIT:2:1'],
     produces: {
       id: 'ALU4',
@@ -997,29 +1183,27 @@ export const LEVELS: Level[] = [
     hint: 'Beide Rechenblöcke haben schon einen Steuereingang, und beide dürfen dasselbe Bit bekommen. Das andere Bit entscheidet, welcher Block zum Ausgang darf.',
     principle:
       'Eine ALU rechnet nicht mit einem Befehl alles, sondern wählt mit Steuerbits aus mehreren fertigen Rechenwegen. Ein Befehlscode ist ein Bündel solcher Steuerbits.',
-    solution: buildSolution(
-      { inputs: [bus('x', 4), bus('y', 4), bus('op', 2)], outputs: [bus('out', 4), ...bits('zr')] },
-      (b) => {
-        const sp = b.add('SPLIT:2:1', 130, 380);
-        const ar = b.add('ADDSUB4', 300, 60);
-        const lg = b.add('LOGIC4', 300, 240);
-        const mux = b.add('MUX4', 480, 160);
-        const z = b.add('ZERO4', 620, 330);
-        b.wire('in:op', 0, sp, 0);
-        b.wire('in:x', 0, ar, 0);
-        b.wire('in:y', 0, ar, 1);
-        b.wire(sp, 0, ar, 2);
-        b.wire('in:x', 0, lg, 0);
-        b.wire('in:y', 0, lg, 1);
-        b.wire(sp, 0, lg, 2);
-        b.wire(sp, 1, mux, 0);
-        b.wire(ar, 0, mux, 1);
-        b.wire(lg, 0, mux, 2);
-        b.wire(mux, 0, 'out:out', 0);
-        b.wire(mux, 0, z, 0);
-        b.wire(z, 0, 'out:zr', 0);
-      },
-    ),
+    solution: alu4Circuit(false),
+  },
+  {
+    id: 'repair-alu',
+    chapter: 'alu',
+    title: 'Die ALU spinnt',
+    tag: 'Reparatur',
+    story: [
+      'Diese ALU sollte wie deine rechnen: 0 = x + y, 1 = x − y, 2 = x UND y, 3 = x ODER y, und zr meldet ein Ergebnis von null.',
+      'Addieren und Subtrahieren klappen. Bei anderen Befehlen stimmt etwas nicht. Es sind zwei Fehler, und sie haben nichts miteinander zu tun.',
+      'Teste jeden Befehl einzeln, und schau bei jedem auch auf zr.',
+    ],
+    goal: 'out und zr sollen sich für alle vier Befehle richtig verhalten.',
+    ...ALU_IO,
+    spec: ALU_SPEC,
+    start: brokenCircuit(alu4Circuit(true)),
+    palette: ['ADDSUB4', 'LOGIC4', 'MUX4', 'ZERO4', 'SPLIT:2:1'],
+    hint: 'Ein Fehler betrifft ein Steuerbit: Welcher Block bekommt welches? Der andere betrifft zr: Von welchem Ergebnis liest die Null-Erkennung?',
+    principle:
+      'Bei großen Schaltungen prüft man Funktion für Funktion. Was bei allen Befehlen gleich bleibt, ist wahrscheinlich in Ordnung. Der Fehler steckt in dem Teil, den nur die fehlerhaften Fälle benutzen. Mehrere Fehler sucht man einen nach dem anderen.',
+    solution: alu4Circuit(false),
   },
 ];
 
